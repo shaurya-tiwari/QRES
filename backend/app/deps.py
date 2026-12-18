@@ -1,47 +1,61 @@
-from fastapi import Depends, HTTPException, status               # FastAPI helpers & HTTP errors
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer  # Read Bearer token header
-import jwt                                                       # Catch invalid/expired JWT errors
-from sqlalchemy import text                                      # Write raw SQL safely
-from sqlalchemy.orm import Session                               # DB session type hint
-from .auth import decode_token                                   # Verify JWT & get payload
-from .db import get_db                                           # Get DB session per request
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+import jwt
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from .auth import decode_token
+from .db import get_db, set_org_context
 
-bearer_scheme = HTTPBearer()  # Tells Swagger (/docs) to show the "Authorize" lock button
+bearer_scheme = HTTPBearer()  # Shows "Authorize" lock button in Swagger (/docs)
 
 
 def get_current_user(
     creds: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Decode JWT token and fetch active user from PostgreSQL."""
+    """Validate JWT, bind org_id to DB transaction (RLS), and return active verified user."""
     try:
-        payload = decode_token(creds.credentials)  # Verify token signature & expiry
-        user_id = int(payload["sub"])              # Extract user id
-    except (jwt.PyJWTError, KeyError, ValueError):
+        payload = decode_token(creds.credentials)
+        user_id = int(payload["sub"])
+        org_id = int(payload["org_id"])
+    except (jwt.PyJWTError, KeyError, TypeError, ValueError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
         )
 
-    # Fetch user from DB to make sure account still exists and is active
+    # Layer 1 + Layer 2: bind org_id to this DB transaction before any query runs
+    set_org_context(db, org_id)
+
     row = db.execute(
         text(
-            "SELECT id, name, email, role, post, department_id, is_active "
-            "FROM users WHERE id = :id"
+            "SELECT u.id, u.org_id, u.name, u.email, u.role, u.post, u.department_id, "
+            "       u.is_active, u.email_verified_at, u.must_change_password, "
+            "       o.is_active AS org_is_active "
+            "FROM users u "
+            "JOIN organizations o ON o.id = u.org_id "
+            "WHERE u.id = :id AND u.org_id = :org_id"
         ),
-        {"id": user_id},
+        {"id": user_id, "org_id": org_id},
     ).mappings().first()
 
-    if not row or not row["is_active"]:
+    if not row or not row["is_active"] or not row["org_is_active"]:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found or inactive",
+            detail="User or organization is inactive",
         )
+
+    if row["email_verified_at"] is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Email not verified",
+        )
+
     return dict(row)
 
 
 def require_admin(user: dict = Depends(get_current_user)) -> dict:
-    """Allow only admin/manager users."""
+    """Allow only active, verified admins of the current organization."""
     if user["role"] != "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -51,7 +65,7 @@ def require_admin(user: dict = Depends(get_current_user)) -> dict:
 
 
 def require_employee(user: dict = Depends(get_current_user)) -> dict:
-    """Allow only employee users."""
+    """Allow only active, verified employees of the current organization."""
     if user["role"] != "employee":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

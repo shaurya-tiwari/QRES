@@ -1,31 +1,37 @@
-import os                                 # Read environment variables
-from dotenv import load_dotenv            # Load variables from .env file
-from sqlalchemy import create_engine      # Create DB connection pool
-from sqlalchemy.orm import sessionmaker   # Factory to open DB sessions
+import os                                     # Read environment variables
+from dotenv import load_dotenv                # Load variables from .env
+from sqlalchemy import create_engine, text    # DB connection pool + safe SQL
+from sqlalchemy.orm import Session, sessionmaker
 
-load_dotenv()  # Read .env into os.environ
+load_dotenv()  # Load .env into os.environ
 
-# Get DB address from .env, or use local Docker Postgres as fallback
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql://qres:qres123@localhost:5432/qres_db",
-)
+# FastAPI uses least-privilege app_user (never hardcode DB credentials in code)
+APP_DATABASE_URL = os.getenv("APP_DATABASE_URL")
+if not APP_DATABASE_URL:
+    raise RuntimeError("APP_DATABASE_URL is missing in .env")
 
-# Tell SQLAlchemy to use the installed psycopg2 driver
-if DATABASE_URL.startswith("postgresql://"):
-    DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
+if APP_DATABASE_URL.startswith("postgresql://"):
+    APP_DATABASE_URL = APP_DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
 
-# Connection pool; pool_pre_ping checks if DB connection is alive before querying
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
-
-# Each call to SessionLocal() opens a fresh DB session (we control commit manually)
+engine = create_engine(APP_DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
 def get_db():
-    """Open a DB session for one API request and close it when done."""
-    db = SessionLocal()   # Start session
+    """Open a DB session per request, rollback on error, and always close."""
+    db = SessionLocal()
     try:
-        yield db          # Give session to the API route
+        yield db
+    except Exception:
+        db.rollback()
+        raise
     finally:
-        db.close()        # Always close session, even if an error happens
+        db.close()
+
+
+def set_org_context(db: Session, org_id: int) -> None:
+    """Set transaction-local tenant org_id (clears automatically on commit/rollback)."""
+    db.execute(
+        text("SELECT set_config('app.current_org_id', :org_id, true)"),
+        {"org_id": str(int(org_id))},
+    )
