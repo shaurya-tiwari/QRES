@@ -1,0 +1,31 @@
+# Secrets & environment
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# ML large files / raw data / model binaries
+*.pkl
+*.joblib
+*.pt
+*.bin
+*.safetensors
+ml/data/raw.csv
+
+# Frontend (Node / Vite / React)
+node_modules/
+frontend/dist/
+dist/
+.vite/
+
+# Logs & OS
+*.log
+.DS_Store

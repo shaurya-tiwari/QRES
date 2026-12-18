@@ -1,0 +1,826 @@
+# Qres - Quick Response & Smart Email Triage
+
+> **One-line pitch:** Customer complaint emails are read, cleaned, classified by department and priority, routed to the least-loaded employee, and tracked live on manager & employee dashboards.
+
+---
+
+## 1. Problem vs. Qres Solution
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ BEFORE (Manual Support)                                │
+├────────────────────────────────────────────────────────┤
+│ - Mixed complaints dumped into one shared inbox        │
+│ - Manual sorting and slow ticket assignment            │
+│ - Uneven workload across support agents                │
+│ - Work gets stuck on offline employees                 │
+│ - Flood of duplicate outage emails                     │
+└────────────────────────────────────────────────────────┘
+                            │
+                            v
+┌────────────────────────────────────────────────────────┐
+│ AFTER (Qres Automated Triage)                          │
+├────────────────────────────────────────────────────────┤
+│ - Auto-ingested via IMAP every 30 seconds              │
+│ - Auto Department (NLP) + Priority (P0 to P3)          │
+│ - Least-load routing with DB concurrency lock          │
+│ - Orange dashboard alerts + 1-click Reassign           │
+│ - Auto Outage Incident grouping via pgvector           │
+└────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 2. System Architecture (End-to-End Pipeline)
+
+```mermaid
+flowchart TD
+    G["Gmail Inbox (UNSEEN)"] --> W["Email Worker (imap-tools + APScheduler)"]
+    W --> D1{"Duplicate message_id?"}
+    D1 -- "Yes" --> SKIP["Skip"]
+    D1 -- "No" --> C["Text Cleaner (BeautifulSoup + talon + regex)"]
+    C --> M["NLP Classifier (TF-IDF+LogReg / DistilBERT)"]
+    M --> P["Priority Engine (Rules + Dept Defaults P0-P3)"]
+    P --> D2{"24h Repeat Sender?"}
+    D2 -- "Yes" --> APPEND["Append to Open Ticket"]
+    D2 -- "No" --> O{"Outage Check (cosine > 0.80, >=10 in 10m)?"}
+    O -- "Yes" --> INC["Group into 1 Incident (Senior Agent)"]
+    O -- "No" --> R["Routing Engine (Least Load + Advisory Lock)"]
+    APPEND --> DB[("PostgreSQL + pgvector")]
+    INC --> DB
+    R --> DB
+    DB --> API["FastAPI Backend (JWT Auth)"]
+    API --> MD["Manager Dashboard (React + Recharts)"]
+    API --> ED["Employee Dashboard (React Queue)"]
+```
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ 1. Gmail Inbox (UNSEEN mails)                          │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ 2. Email Worker (imap-tools + APScheduler, every 30s)  │
+│    - Skip if message_id already exists in DB           │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ 3. Text Cleaner (BeautifulSoup + talon + regex)        │
+│    - Strip HTML, signatures, mask EMAIL / PHONE / URL  │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ 4. NLP Department Model (TF-IDF+LogReg / DistilBERT)   │
+│    - Predict 5 Depts + confidence (flag < 0.5 review)  │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ 5. Priority Engine (Keywords + Dept Defaults: P0-P3)   │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ 6. Repeat & Outage Checks (pgvector + MiniLM)          │
+│    - Same sender in 24h? -> Append to open ticket      │
+│    - >=10 similar in 10m (cos > 0.80)? -> 1 Incident   │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ 7. Routing Engine (Least Load + pg_advisory_xact_lock) │
+│    - Tie-breaker: oldest last_assigned_at              │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ 8. PostgreSQL + pgvector DB  ──>  FastAPI (JWT Auth)   │
+└───────────────────────────┬────────────────────────────┘
+                            │
+             ┌──────────────┴──────────────┐
+             v                             v
+┌─────────────────────────┐   ┌──────────────────────────┐
+│ Manager Dashboard       │   │ Employee Dashboard       │
+│ (Cards, Grid, Feed)     │   │ (Queue, Status, Flag)    │
+└─────────────────────────┘   └──────────────────────────┘
+```
+
+---
+
+## 3. Daily Execution Rule
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ 1. Morning: Pick 1 task from the active phase          │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ 2. Build: Write clean, focused code for that task      │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ 3. Test: Verify the task works before committing       │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ 4. Commit: git commit -m "phaseX: <task>"              │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ 5. Night Log (2 lines):                                │
+│    - Today: what got finished                          │
+│    - Tomorrow: exact next task                         │
+└────────────────────────────────────────────────────────┘
+```
+
+> **Golden Rule:** Never move to the next phase until the current phase's **DONE WHEN** gate passes.
+
+---
+
+## 4. Phase-Wise Guided Roadmap (Phase 0 to Phase 13)
+
+### Big-Picture Order (MVP Core vs. Phase 2)
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ MVP CORE (Build First: Phases 0 -> 9, then 13)         │
+├────────────────────────────────────────────────────────┤
+│  Phase 0 (Setup)       ──> Phase 1 (DB + Login)        │
+│  Phase 2 (ML Baseline) ──> Phase 3 (Text Cleaner)      │
+│  Phase 4 (Mail Worker) ──> Phase 5 (Priority Rules)    │
+│  Phase 6 (Routing)     ──> Phase 7 (Full Pipeline)     │
+│  Phase 8 (APIs)        ──> Phase 9 (React Dashboards)  │
+│  Phase 13 (Tests + Docker + CI/CD + Deploy + Demo)     │
+└────────────────────────────────────────────────────────┘
+                            │
+                            v
+┌────────────────────────────────────────────────────────┐
+│ PHASE 2 ADD-ONS (After MVP Works: Phases 10 -> 12)     │
+├────────────────────────────────────────────────────────┤
+│  Phase 10 (24h Repeat + pgvector Outage Grouping)      │
+│  Phase 11 (DistilBERT Comparison on Colab)             │
+│  Phase 12 (Feedback Table + Weekly Retrain Script)     │
+└────────────────────────────────────────────────────────┘
+```
+
+---
+
+### Phase 0: Setup (Day 1) `[MVP]`
+
+> **Guide:** Let's start from zero—set up the repo, Python environment, Postgres container, and `.env` secrets before writing any app code.  
+> **Where:** Terminal in project root `Q-RES/` + GitHub + Docker Desktop.
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ First, create GitHub repo & local folders:             │
+│  - Where: Q-RES/ root in terminal + GitHub             │
+│  - Folders: backend/ worker/ ml/ frontend/ tests/      │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, create Python venv & install packages:           │
+│  - Where: Q-RES/.venv via pip                          │
+│  - fastapi uvicorn sqlalchemy alembic psycopg2 pytest  │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Now start Postgres with pgvector:                      │
+│  - Where: Docker Desktop / `docker run` in terminal    │
+│  - Image: pgvector/pgvector                            │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Finally, save secrets & ignore them:                   │
+│  - Where: Q-RES/.env (DB_URL, JWT_SECRET)              │
+│  - Add .env and .venv/ to Q-RES/.gitignore             │
+└───────────────────────────┬────────────────────────────┘
+                            v
+╔════════════════════════════════════════════════════════╗
+║ DONE WHEN: `docker ps` shows Postgres running and      ║
+║ Python connects to it cleanly.                         ║
+╚════════════════════════════════════════════════════════╝
+```
+
+---
+
+### Phase 1: Database + Login (Days 2-3) `[MVP]`
+
+> **Guide:** Postgres is running! Now let's create the core database tables, wire up JWT login, and seed our first admin and team.  
+> **Where:** `backend/` folder (`models.py`, `alembic/`, `auth.py`, `seed.py`), tested in browser at `http://localhost:8000/docs`.
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ First, define SQLAlchemy models:                       │
+│  - Where: backend/app/models.py                        │
+│  - Tables: departments, users, tickets,                │
+│    assignments, ticket_events                          │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, generate & run Alembic migration:                │
+│  - Where: backend/alembic/ (verify tables in Postgres) │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Now seed the 5 departments:                            │
+│  - Where: backend/scripts/seed.py                      │
+│  - Depts: UI, Backend, Payment, Delivery, Account      │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, build password hashing + JWT login:              │
+│  - Where: backend/app/auth.py (passlib + PyJWT)        │
+│  - Route: POST /auth/login -> returns JWT token        │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Now add role-check dependency (admin / employee):      │
+│  - Where: backend/app/deps.py                          │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, build employee creation API:                     │
+│  - Where: backend/app/routers/manager.py               │
+│  - POST /manager/employees (name,email,post,dept,pass) │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Finally, seed 1 admin + 6 fake employees:              │
+│  - Where: backend/scripts/seed.py                      │
+└───────────────────────────┬────────────────────────────┘
+                            v
+╔════════════════════════════════════════════════════════╗
+║ DONE WHEN: In Swagger (localhost:8000/docs), admin     ║
+║ logs in and creates a new employee.                    ║
+╚════════════════════════════════════════════════════════╝
+```
+
+---
+
+### Phase 2: Data + Baseline Model (Days 4-6) `[MVP - Key]`
+
+> **Guide:** Auth & DB are ready! Now it's time to download the dataset, clean & balance it, lock our test set, and train our baseline classifier.  
+> **Where:** Collect data from **Kaggle / HuggingFace / CFPB**, train in **local Jupyter (`ml/notebooks/baseline.ipynb`)**, save outputs in **`ml/data/`** and **`ml/model.pkl`**.
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ First, collect the training dataset:                   │
+│  - Where from: Bitext (HuggingFace/Kaggle) OR          │
+│    CFPB Complaints (consumerfinance.gov / Kaggle)      │
+│  - Save raw CSV to: ml/data/raw.csv                    │
+│  - Open notebook at: ml/notebooks/baseline.ipynb       │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, map raw categories to Qres's 5 departments:      │
+│  - Where: mapping dict inside ml/notebooks/baseline    │
+│  - Output: UI, Backend, Payment, Delivery, Account     │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Now clean, balance & add synthetic emails:             │
+│  - Drop empty/dupes; keep ~500-1000 rows per dept      │
+│  - Add 50-100 AI synthetic mails/dept -> ml/data/      │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, split & lock the test set:                       │
+│  - Stratified 70% train / 15% val / 15% test           │
+│  - Save to ml/data/train.csv, val.csv, test.csv        │
+│  - DO NOT touch ml/data/test.csv during tuning!        │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Now start training! Run in Jupyter (ml/notebooks/):    │
+│  - Build scikit-learn Pipeline (TF-IDF + LogReg)       │
+│  - Fit on train.csv; check classification_report (val) │
+│  - Inspect errors & tune ngram_range and C             │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Time for final eval: run ONCE on ml/data/test.csv      │
+│  - Save macro-F1 & confusion matrix to ml/reports/     │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Finally, export model & inference helper:              │
+│  - joblib.dump -> ml/model.pkl                         │
+│  - Write predict(text) -> (dept,conf) in ml/predict.py │
+└───────────────────────────┬────────────────────────────┘
+                            v
+╔════════════════════════════════════════════════════════╗
+║ DONE WHEN: predict("my order is not delivered") gives  ║
+║ ("Delivery", 0.9x) and macro-F1 is recorded.           ║
+╚════════════════════════════════════════════════════════╝
+```
+
+---
+
+### Phase 3: Text Cleaner (Day 7) `[MVP]`
+
+> **Guide:** Our model works on clean text, but real emails are noisy HTML! Let's build a cleaner before connecting Gmail.  
+> **Where:** Write cleaner in `worker/cleaner.py` and unit tests in `tests/test_cleaner.py` (run `pytest` in terminal).
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ First, create clean_text(raw) entry function:          │
+│  - Where: worker/cleaner.py                            │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, strip HTML tags using BeautifulSoup              │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Now strip quoted replies & email signatures:           │
+│  - Use talon or clean regex patterns                   │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, mask entities: <EMAIL>, <PHONE>, <URL>           │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Now normalize & combine fields:                        │
+│  - Lowercase, collapse spaces (keep numbers!)          │
+│  - Join Subject + Body                                 │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Finally, write 5 pytest cases & run pytest:            │
+│  - Where: tests/test_cleaner.py                        │
+│  - Cover HTML mail, reply chain, phone mail, etc.      │
+└───────────────────────────┬────────────────────────────┘
+                            v
+╔════════════════════════════════════════════════════════╗
+║ DONE WHEN: Messy HTML email yields clean text and all  ║
+║ 5 pytest tests pass.                                   ║
+╚════════════════════════════════════════════════════════╝
+```
+
+---
+
+### Phase 4: Email Worker (Days 8-9) `[MVP]`
+
+> **Guide:** Text cleaner is tested! Now let's set up a dedicated Gmail inbox and build a worker that polls every 30s without crashing.  
+> **Where:** Google Account (`myaccount.google.com` -> App Passwords), credentials in `.env`, polling code in `worker/imap_worker.py`.
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ First, create Gmail App Password:                      │
+│  - Where: Separate Gmail -> myaccount.google.com       │
+│  - Enable 2-Step Verification -> generate App Password │
+│  - Save GMAIL_USER & GMAIL_APP_PASS in .env            │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, connect via IMAP (imap-tools) & fetch UNSEEN:    │
+│  - Where: worker/imap_worker.py                        │
+│  - Print message_id, from, subject, body               │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Now test live inbox: send 3 mails to that Gmail        │
+│  - Confirm all 3 print in terminal                     │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, add DB duplicate guard:                          │
+│  - Check message_id in Postgres `tickets` table; skip  │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Finally, schedule every 30s with APScheduler:          │
+│  - Where: worker/main.py                               │
+│  - Log errors cleanly; never crash the worker          │
+└───────────────────────────┬────────────────────────────┘
+                            v
+╔════════════════════════════════════════════════════════╗
+║ DONE WHEN: Email prints in terminal within 30s, and    ║
+║ re-running never creates duplicate entries.            ║
+╚════════════════════════════════════════════════════════╝
+```
+
+---
+
+### Phase 5: Priority Rules (Day 10) `[MVP]`
+
+> **Guide:** Mails are flowing in! Now let's teach Qres how urgent each ticket is (P0 to P3) using keyword rules & department defaults.  
+> **Where:** Tables in `backend/app/models.py`, seed in `backend/scripts/seed_rules.py`, logic in `backend/app/priority.py`, tests in `tests/test_priority.py`.
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ First, add priority_rules + department_defaults tbls:  │
+│  - Where: backend/app/models.py + Alembic migration    │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, seed urgency keywords & dept defaults:           │
+│  - Where: backend/scripts/seed_rules.py                │
+│  - P0: fraud, hacked, unauth | P1: failed, refund      │
+│  - Fallback priority default per department            │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Now write get_priority(text, dept):                    │
+│  - Where: backend/app/priority.py                      │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Finally, write 10 pytest cases & run `pytest`:         │
+│  - Where: tests/test_priority.py                       │
+└───────────────────────────┬────────────────────────────┘
+                            v
+╔════════════════════════════════════════════════════════╗
+║ DONE WHEN: "my account was hacked" -> P0 and           ║
+║ "button color wrong" -> P3 (all 10 tests pass).        ║
+╚════════════════════════════════════════════════════════╝
+```
+
+---
+
+### Phase 6: Routing Engine (Days 11-12) `[MVP]`
+
+> **Guide:** We know the department and priority—now let's assign each ticket fairly to the least-loaded employee without race conditions.  
+> **Where:** Routing logic in `backend/app/routing.py` and balance tests in `tests/test_routing.py`.
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ First, write get_load(employee) & pick_employee(dept): │
+│  - Where: backend/app/routing.py                       │
+│  - Load = count of assigned + in_progress tickets      │
+│  - Active in dept, min load, tie = oldest assigned_at  │
+│  - No active employee in dept? -> status = unassigned  │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, wrap assignment in pg_advisory_xact_lock:        │
+│  - Prevents 2 concurrent mails hitting same employee   │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Now log assignment & event history:                    │
+│  - Insert rows into `assignments` & `ticket_events`    │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Finally, run load-balance test (3 emps, 30 fake tix):  │
+│  - Where: tests/test_routing.py                        │
+└───────────────────────────┬────────────────────────────┘
+                            v
+╔════════════════════════════════════════════════════════╗
+║ DONE WHEN: After 30 tickets, each of the 3 employees   ║
+║ has ~10 tickets assigned.                              ║
+╚════════════════════════════════════════════════════════╝
+```
+
+---
+
+### Phase 7: End-to-End Backend Pipeline (Days 13-14) `[MVP]`
+
+> **Guide:** Every backend piece works on its own! Now let's wire them into one atomic `process_mail()` pipeline and test with real emails.  
+> **Where:** Pipeline in `worker/pipeline.py` (calls `worker/cleaner.py`, `ml/predict.py`, `backend/app/priority.py`, `backend/app/routing.py`), wired into `worker/imap_worker.py`.
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ First, write process_mail(mail) in 1 DB transaction:   │
+│  - Where: worker/pipeline.py                           │
+│  - dup check -> clean -> predict -> priority ->        │
+│    route -> DB save (needs_review=True if conf < 0.5)  │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, call process_mail() inside worker/imap_worker.py │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Now mark Gmail mail SEEN ONLY after DB commit succeeds │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Finally, send 10 diverse real mails & check Postgres   │
+└───────────────────────────┬────────────────────────────┘
+                            v
+╔════════════════════════════════════════════════════════╗
+║ DONE WHEN: Send a mail -> within 1 min it appears in   ║
+║ `tickets` with right dept, priority, and employee.     ║
+╚════════════════════════════════════════════════════════╝
+```
+
+---
+
+### Phase 8: Manager + Employee APIs (Days 15-16) `[MVP]`
+
+> **Guide:** The full backend pipeline works in the DB! Now let's expose FastAPI endpoints so dashboards can read, reassign, and solve tickets.  
+> **Where:** Routers in `backend/app/routers/` (`manager.py`, `tickets.py`, `me.py`), tested in browser at `http://localhost:8000/docs`.
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ First, build Manager endpoints:                        │
+│  - Where: backend/app/routers/manager.py               │
+│  - GET  /manager/summary (total, done, pending, unatt) │
+│  - GET  /manager/employees (name, state, done, load)   │
+│  - GET  /manager/feed     (all / unattended / solved)  │
+│  - POST /tickets/{id}/reassign                         │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, build Employee endpoints:                        │
+│  - Where: backend/app/routers/tickets.py & me.py       │
+│  - GET   /me/tickets                                   │
+│  - PATCH /tickets/{id}/status (saves opened/solved_at) │
+│  - PATCH /me/availability                              │
+│  - POST  /tickets/{id}/transfer (+ feedback table row) │
+└───────────────────────────┬────────────────────────────┘
+                            v
+╔════════════════════════════════════════════════════════╗
+║ DONE WHEN: Full flow works in Swagger (/docs):         ║
+║ Login -> View Ticket -> Reassign -> Employee Solves.   ║
+╚════════════════════════════════════════════════════════╝
+```
+
+---
+
+### Phase 9: Frontend Dashboards (Days 17-21) `[MVP]`
+
+> **Guide:** Backend & APIs are solid! Now let's move to React—create the frontend environment and build the Manager and Employee dashboards.  
+> **Where:** Create Vite app inside `frontend/`, UI pages in `frontend/src/pages/`, run locally at `http://localhost:5173`.
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ First, create the React environment:                   │
+│  - Where: `frontend/` via `npm create vite@latest`     │
+│  - Install Tailwind CSS + Recharts + Axios/Fetch       │
+│  - Add 5-second auto-refresh polling                   │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, build Login & role routing:                      │
+│  - Where: frontend/src/pages/Login.jsx                 │
+│  - Save JWT token & redirect to /manager or /employee  │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Now build the Manager Dashboard:                       │
+│  - Where: frontend/src/pages/ManagerDashboard.jsx      │
+│  - Top summary cards + Employee load bar (Recharts)    │
+│  - Employee grid (Green / Grey / Orange status logic)  │
+│  - Master Feed + tabs (All / Unatt / Inc / Solved)     │
+│  - Reassign popup + Add Employee form                  │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Finally, build the Employee Dashboard:                 │
+│  - Where: frontend/src/pages/EmployeeDashboard.jsx     │
+│  - Personal ticket queue + status update controls      │
+│  - Online/Offline availability toggle                  │
+│  - "Send to Other Department" feedback button          │
+└───────────────────────────┬────────────────────────────┘
+                            v
+╔════════════════════════════════════════════════════════╗
+║ DONE WHEN: Mail arrives -> shows on Manager Dashboard  ║
+║ -> Reassign -> appears in Employee queue.              ║
+╚════════════════════════════════════════════════════════╝
+```
+
+---
+
+### Phase 10: Duplicate + Outage Detection (Days 22-24) `[Phase 2]`
+
+> **Guide:** MVP is live! Now let's stop repeat customer noise and detect mass outages automatically using embeddings + pgvector.  
+> **Where:** Embedding + outage logic in `worker/outage.py`, `incidents` model in `backend/app/models.py`, banner in `frontend/`, spike test in `tests/test_outage.py`.
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ First, add 24h repeat customer check:                  │
+│  - Where: worker/pipeline.py                           │
+│  - Same sender + open ticket in 24h -> append message  │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, generate ticket embeddings:                      │
+│  - Where: worker/outage.py (all-MiniLM-L6-v2)          │
+│  - Save vector in Postgres `tickets.embedding` column  │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Now query pgvector for outage spikes:                  │
+│  - Last 10m tickets with cosine similarity > 0.80      │
+│  - Count >= 10 -> 1 `incidents` row, group tickets     │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, add red alert banner + bulk close on resolve:    │
+│  - Where: backend/app/routers/ + ManagerDashboard.jsx  │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Finally, run spike test script (15 similar mails):     │
+│  - Where: tests/test_outage.py                         │
+└───────────────────────────┬────────────────────────────┘
+                            v
+╔════════════════════════════════════════════════════════╗
+║ DONE WHEN: 15 similar mails create 1 Incident with NO  ║
+║ individual employee assignments.                       ║
+╚════════════════════════════════════════════════════════╝
+```
+
+---
+
+### Phase 11: DistilBERT Comparison (Days 25-27) `[Phase 2]`
+
+> **Guide:** Baseline TF-IDF is running—now let's fine-tune DistilBERT on GPU, measure latency vs accuracy, and pick the best model.  
+> **Where:** Train on **Google Colab (free T4 GPU)** using `ml/data/{train,val,test}.csv`, save comparison table in `ml/reports/`.
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ First, open Google Colab (GPU runtime):                │
+│  - Upload ml/data/train.csv, val.csv, test.csv         │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, fine-tune DistilBERT in Colab notebook:          │
+│  - Use HuggingFace `transformers` (3 epochs)           │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Now evaluate BOTH models on the exact same test.csv:   │
+│  - Record macro-F1 + avg latency over 1,000 calls      │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Finally, log 2-row table & wire winner into ml/:       │
+│  Model           | Macro-F1 | Avg Latency              │
+│  TF-IDF + LogReg |   ...    |   ... ms                 │
+│  DistilBERT      |   ...    |   ... ms                 │
+└───────────────────────────┬────────────────────────────┘
+                            v
+╔════════════════════════════════════════════════════════╗
+║ DONE WHEN: 2-row comparison table is complete and the  ║
+║ selected model is wired into ml/predict.py.            ║
+╚════════════════════════════════════════════════════════╝
+```
+
+---
+
+### Phase 12: Feedback + Retrain Loop (Day 28) `[Phase 2]`
+
+> **Guide:** Employees flag misclassified tickets—now let's automate weekly retraining so the model learns from real corrections safely.  
+> **Where:** Retrain script at `ml/retrain.py` (reads Postgres `feedback` table, updates `ml/model.pkl`, logs metrics to `ml/metrics.csv` or MLflow).
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ First, pull corrected labels from Postgres `feedback`  │
+│  - Where: ml/retrain.py                                │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, merge with ml/data/train.csv & retrain model     │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Now gate on ml/data/test.csv:                          │
+│  - Replace ml/model.pkl ONLY if new macro-F1 improves  │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Finally, log metrics in MLflow or ml/metrics.csv       │
+└────────────────────────────────────────────────────────┘
+```
+
+---
+
+### Phase 13: Testing + Deploy + Docs (Days 29-33) `[MVP Finish]`
+
+> **Guide:** Feature work is done! Time to stress-test everything, containerize all 4 services, automate CI, deploy, and record the demo.  
+> **Where:** `tests/`, `backend/Dockerfile`, `worker/Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml`, `.github/workflows/`, Render / Railway.
+
+```text
+┌────────────────────────────────────────────────────────┐
+│ First, run full pytest + scenario + Locust load tests: │
+│  - Where: tests/ + tests/locustfile.py                 │
+│  - Check 30-ticket balance & 100 tickets/min latency   │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Next, Dockerize all 4 services:                        │
+│  - Dockerfiles in: backend/, worker/, frontend/        │
+│  - Compose at: Q-RES/docker-compose.yml                │
+│    (api, worker, postgres, frontend)                   │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Now set up CI/CD & cloud hosting:                      │
+│  - CI: .github/workflows/ci.yml (pytest on push)       │
+│  - Host: Render or Railway (set .env secrets in UI)    │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Finally, polish README.md & record 2-min demo video:   │
+│  - Arch diagram, screenshots, F1 table, setup steps    │
+│  - Demo: send mail -> dashboard -> reassign -> solve   │
+└───────────────────────────┬────────────────────────────┘
+                            v
+╔════════════════════════════════════════════════════════╗
+║ DONE WHEN: Anyone can clone and run the whole stack    ║
+║ with `docker compose up`.                              ║
+╚════════════════════════════════════════════════════════╝
+```
+
+---
+
+## 5. End-to-End Flow Example
+
+### Normal Ticket (`10:30 AM`)
+
+```text
+[10:30:00] Rahul sends: "Order 4521 not delivered 3 days"
+    │
+    v
+[10:30:20] Worker fetches UNSEEN (message_id="abc123")
+           -> Not in DB
+    │
+    v
+[Cleaner]  "order not delivered . my order 4521..."
+    │
+    v
+[Model]    Dept = Delivery (0.94) -> Priority = P2
+    │
+    v
+[Checks]   24h Repeat? No -> 10m Similar = 2 (<10) -> Normal
+    │
+    v
+[Routing]  Rohit=0 (Offline), Neha=2, Amit=1
+           -> Picks ROHIT (lowest load, even if offline)
+    │
+    v
+[DB Save]  tickets (#101), assignments, ticket_events
+           -> Mark Gmail SEEN
+    │
+    v
+[10:30:25] Manager Feed: Rohit card turns ORANGE
+    │
+    v
+[10:45]    Manager reassigns #101 -> AMIT (reassign_cnt=1)
+    │
+    v
+[11:00]    Amit opens ticket -> In Progress (opened_at)
+    │
+    v
+[11:40]    Amit solves -> Solved (solved_at, Done +1)
+           (Or flags wrong dept -> saved to `feedback`)
+```
+
+### Outage Spike (`UPI Down`)
+
+```text
+12 UPI failure mails in 10 min (cos > 0.80, count >= 10)
+    │
+    v
+1 Incident created -> All 12 grouped -> Manager Red Alert
+    │
+    v
+Senior assigned -> On resolve, all 12 tickets bulk-closed
+```
+
+---
+
+## 6. Database Tables Overview
+
+```text
+┌──────────────────────────┐  ┌──────────────────────────┐
+│ departments              │  │ users                    │
+├──────────────────────────┤  ├──────────────────────────┤
+│ id, name                 │  │ id, name, email, role,   │
+└────────────┬─────────────┘  │ dept_id, is_online,      │
+             │                │ last_assigned_at         │
+             │                └────────────┬─────────────┘
+             └──────────────┬──────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ tickets                                                │
+├────────────────────────────────────────────────────────┤
+│ id, message_id, sender, subject, clean_text,           │
+│ dept_id, priority, assigned_to, status, embedding,     │
+│ incident_id, needs_review, opened_at, solved_at        │
+└───────────────────────────┬────────────────────────────┘
+                            │
+        ┌───────────────────┼───────────────────┐
+        v                   v                   v
+┌────────────────┐ ┌─────────────────┐ ┌─────────────────┐
+│ assignments    │ │ ticket_events   │ │ incidents       │
+├────────────────┤ ├─────────────────┤ ├─────────────────┤
+│ ticket_id,     │ │ ticket_id,      │ │ id, summary,    │
+│ emp_id,        │ │ event,          │ │ status,         │
+│ assigned_by,   │ │ created_at      │ │ senior_id       │
+│ reason         │ └─────────────────┘ └─────────────────┘
+└────────────────┘
+
+┌──────────────────────────┐  ┌──────────────────────────┐
+│ priority_rules           │  │ department_defaults      │
+├──────────────────────────┤  ├──────────────────────────┤
+│ keyword, priority        │  │ dept_id, priority        │
+└──────────────────────────┘  └──────────────────────────┘
+
+┌────────────────────────────────────────────────────────┐
+│ feedback                                               │
+├────────────────────────────────────────────────────────┤
+│ text, predicted_dept, corrected_dept, used_at          │
+└────────────────────────────────────────────────────────┘
+```
