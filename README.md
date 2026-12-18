@@ -4,6 +4,27 @@
 
 ---
 
+## Tech Stack & Learning Map (Learn Phase-by-Phase)
+
+| Phase | Tech / Concept to Learn | Why We Use It |
+| :--- | :--- | :--- |
+| **Phase 0** | `venv`, `Docker + pgvector`, `.env` | Isolate packages, run Postgres + AI vectors cleanly, hide secrets |
+| **Phase 1** | `SQLAlchemy ORM`, `Alembic`, `passlib/bcrypt`, `JWT` | Python-to-SQL tables, schema migrations, safe auth & roles |
+| **Phase 2** | `Stratified Split`, `TF-IDF + LogReg`, `Macro-F1` | Prevent test leakage, <10ms baseline NLP, fair 5-dept scoring |
+| **Phase 3** | `BeautifulSoup`, `Regex`, `pytest` | Strip noisy HTML, mask PII (`<EMAIL>`/`<PHONE>`), unit test |
+| **Phase 4** | `IMAP`, `Gmail App Passwords`, `APScheduler` | Poll unread inbox every 30s safely without crashing |
+| **Phase 5** | `Hybrid Rules + Defaults` | Guarantee P0 urgency for fraud/hacked keywords |
+| **Phase 6** | `Least-Load Balancing`, `pg_advisory_xact_lock` | Prevent race conditions when 2 mails route at once |
+| **Phase 7** | `Atomic DB Transactions` | Save all tables + mark SEEN together so no mail is lost |
+| **Phase 8** | `REST APIs`, `FastAPI Swagger (/docs)` | Clean role-protected endpoints for dashboards |
+| **Phase 9** | `React + Vite + Tailwind`, `5s Polling`, `Recharts` | Fast UI, live ops refresh, agent workload bar charts |
+| **Phase 10** | `Embeddings (all-MiniLM-L6-v2)`, `Cosine Similarity`, `pgvector` | Group mass outages (`cos > 0.80`, `>=10` in 10m) into 1 Incident |
+| **Phase 11** | `DistilBERT Fine-tuning`, `Accuracy vs. Latency` | Compare transformer F1 vs fast TF-IDF before prod choice |
+| **Phase 12** | `Human-in-the-Loop Feedback`, `Gated Retraining` | Swap `model.pkl` only if held-out `test.csv` F1 improves |
+| **Phase 13** | `Locust Load Test`, `Docker Compose`, `GitHub Actions CI` | Verify 100 tickets/min, 1-command startup, auto-tests on push |
+
+---
+
 ## 1. Problem vs. Qres Solution
 
 ```text
@@ -163,6 +184,7 @@ flowchart TD
 
 ### Phase 0: Setup (Day 1) `[MVP]`
 
+> **Learn First (Tech & Why):** `venv` (isolate project packages), `Docker + pgvector` (run Postgres + AI vector search cleanly without polluting Mac), `.env` (keep secrets out of Git).  
 > **Guide:** Let's start from zero—set up the repo, Python environment, Postgres container, and `.env` secrets before writing any app code.  
 > **Where:** Terminal in project root `Q-RES/` + GitHub + Docker Desktop.
 
@@ -201,6 +223,7 @@ flowchart TD
 
 ### Phase 1: Database + Login (Days 2-3) `[MVP]`
 
+> **Learn First (Tech & Why):** `SQLAlchemy ORM` (Python classes -> SQL tables), `Alembic` (version-control DB schema), `passlib/bcrypt` (hash passwords safely), `JWT` (stateless role-based auth tokens).  
 > **Guide:** Postgres is running! Now let's create the core database tables, wire up JWT login, and seed our first admin and team.  
 > **Where:** `backend/` folder (`models.py`, `alembic/`, `auth.py`, `seed.py`), tested in browser at `http://localhost:8000/docs`.
 
@@ -255,6 +278,7 @@ flowchart TD
 
 ### Phase 2: Data + Baseline Model (Days 4-6) `[MVP - Key]`
 
+> **Learn First (Tech & Why):** `Stratified Split` (prevent test leakage), `TF-IDF + LogisticRegression` (fast <10ms NLP baseline), `Macro-F1 & Confusion Matrix` (measure accuracy fairly across all 5 departments).  
 > **Guide:** Auth & DB are ready! Now it's time to download the dataset, clean & balance it, lock our test set, and train our baseline classifier.  
 > **Where:** Collect data from **Kaggle / HuggingFace / CFPB**, train in **local Jupyter (`ml/notebooks/baseline.ipynb`)**, save outputs in **`ml/data/`** and **`ml/model.pkl`**.
 
@@ -314,6 +338,7 @@ flowchart TD
 
 ### Phase 3: Text Cleaner (Day 7) `[MVP]`
 
+> **Learn First (Tech & Why):** `BeautifulSoup` (strip HTML tags), `Regex` (mask PII like emails/phones/URLs so the model learns intent, not personal data), `pytest` (automated unit tests).  
 > **Guide:** Our model works on clean text, but real emails are noisy HTML! Let's build a cleaner before connecting Gmail.  
 > **Where:** Write cleaner in `worker/cleaner.py` and unit tests in `tests/test_cleaner.py` (run `pytest` in terminal).
 
@@ -358,6 +383,7 @@ flowchart TD
 
 ### Phase 4: Email Worker (Days 8-9) `[MVP]`
 
+> **Learn First (Tech & Why):** `IMAP Protocol` (fetch unread inbox emails), `Gmail App Passwords` (safe login with 2FA), `APScheduler` (run background polling every 30s without crashing).  
 > **Guide:** Text cleaner is tested! Now let's set up a dedicated Gmail inbox and build a worker that polls every 30s without crashing.  
 > **Where:** Google Account (`myaccount.google.com` -> App Passwords), credentials in `.env`, polling code in `worker/imap_worker.py`.
 
@@ -401,6 +427,7 @@ flowchart TD
 
 ### Phase 5: Priority Rules (Day 10) `[MVP]`
 
+> **Learn First (Tech & Why):** `Hybrid Rule + Default Priority` (guaranteed P0 for critical security/fraud keywords even when a department's default priority is lower).  
 > **Guide:** Mails are flowing in! Now let's teach Qres how urgent each ticket is (P0 to P3) using keyword rules & department defaults.  
 > **Where:** Tables in `backend/app/models.py`, seed in `backend/scripts/seed_rules.py`, logic in `backend/app/priority.py`, tests in `tests/test_priority.py`.
 
@@ -437,6 +464,7 @@ flowchart TD
 
 ### Phase 6: Routing Engine (Days 11-12) `[MVP]`
 
+> **Learn First (Tech & Why):** `Least-Load Balancing` + `pg_advisory_xact_lock` (Postgres transaction lock so 2 concurrent emails never pick the same employee at the exact same millisecond).  
 > **Guide:** We know the department and priority—now let's assign each ticket fairly to the least-loaded employee without race conditions.  
 > **Where:** Routing logic in `backend/app/routing.py` and balance tests in `tests/test_routing.py`.
 
@@ -474,6 +502,7 @@ flowchart TD
 
 ### Phase 7: End-to-End Backend Pipeline (Days 13-14) `[MVP]`
 
+> **Learn First (Tech & Why):** `Atomic DB Transactions` (save ticket + assignment + event together and mark Gmail SEEN only after commit—so crashes never lose or duplicate emails).  
 > **Guide:** Every backend piece works on its own! Now let's wire them into one atomic `process_mail()` pipeline and test with real emails.  
 > **Where:** Pipeline in `worker/pipeline.py` (calls `worker/cleaner.py`, `ml/predict.py`, `backend/app/priority.py`, `backend/app/routing.py`), wired into `worker/imap_worker.py`.
 
@@ -507,6 +536,7 @@ flowchart TD
 
 ### Phase 8: Manager + Employee APIs (Days 15-16) `[MVP]`
 
+> **Learn First (Tech & Why):** `REST APIs + Role Guards` (clean GET/POST/PATCH routes + FastAPI Swagger `/docs` to test full manager/employee workflows before UI).  
 > **Guide:** The full backend pipeline works in the DB! Now let's expose FastAPI endpoints so dashboards can read, reassign, and solve tickets.  
 > **Where:** Routers in `backend/app/routers/` (`manager.py`, `tickets.py`, `me.py`), tested in browser at `http://localhost:8000/docs`.
 
@@ -539,6 +569,7 @@ flowchart TD
 
 ### Phase 9: Frontend Dashboards (Days 17-21) `[MVP]`
 
+> **Learn First (Tech & Why):** `React + Vite + Tailwind` (fast component UI), `Polling (5s)` (live dashboard updates), `Recharts` (visualize agent workload bars).  
 > **Guide:** Backend & APIs are solid! Now let's move to React—create the frontend environment and build the Manager and Employee dashboards.  
 > **Where:** Create Vite app inside `frontend/`, UI pages in `frontend/src/pages/`, run locally at `http://localhost:5173`.
 
@@ -583,6 +614,7 @@ flowchart TD
 
 ### Phase 10: Duplicate + Outage Detection (Days 22-24) `[Phase 2]`
 
+> **Learn First (Tech & Why):** `Sentence Embeddings (all-MiniLM-L6-v2)` + `Cosine Similarity` + `pgvector` (turn text into vectors so we detect *meaning* similarity > 0.80 and group mass outages into 1 Incident).  
 > **Guide:** MVP is live! Now let's stop repeat customer noise and detect mass outages automatically using embeddings + pgvector.  
 > **Where:** Embedding + outage logic in `worker/outage.py`, `incidents` model in `backend/app/models.py`, banner in `frontend/`, spike test in `tests/test_outage.py`.
 
@@ -625,6 +657,7 @@ flowchart TD
 
 ### Phase 11: DistilBERT Comparison (Days 25-27) `[Phase 2]`
 
+> **Learn First (Tech & Why):** `DistilBERT Fine-tuning (Transformers)` + `Accuracy vs. Latency Tradeoff` (compare transformer macro-F1 against fast TF-IDF `<10ms` inference before choosing production model).  
 > **Guide:** Baseline TF-IDF is running—now let's fine-tune DistilBERT on GPU, measure latency vs accuracy, and pick the best model.  
 > **Where:** Train on **Google Colab (free T4 GPU)** using `ml/data/{train,val,test}.csv`, save comparison table in `ml/reports/`.
 
@@ -661,6 +694,7 @@ flowchart TD
 
 ### Phase 12: Feedback + Retrain Loop (Day 28) `[Phase 2]`
 
+> **Learn First (Tech & Why):** `Human-in-the-Loop Feedback` + `Gated Retraining` (learn from employee corrections, but replace `model.pkl` ONLY if held-out `test.csv` F1 actually improves).  
 > **Guide:** Employees flag misclassified tickets—now let's automate weekly retraining so the model learns from real corrections safely.  
 > **Where:** Retrain script at `ml/retrain.py` (reads Postgres `feedback` table, updates `ml/model.pkl`, logs metrics to `ml/metrics.csv` or MLflow).
 
@@ -688,6 +722,7 @@ flowchart TD
 
 ### Phase 13: Testing + Deploy + Docs (Days 29-33) `[MVP Finish]`
 
+> **Learn First (Tech & Why):** `Locust Load Testing` (verify 100 tickets/min), `Docker Compose` (1-command 4-service startup), `GitHub Actions CI` (auto-run pytest on every push).  
 > **Guide:** Feature work is done! Time to stress-test everything, containerize all 4 services, automate CI, deploy, and record the demo.  
 > **Where:** `tests/`, `backend/Dockerfile`, `worker/Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml`, `.github/workflows/`, Render / Railway.
 
