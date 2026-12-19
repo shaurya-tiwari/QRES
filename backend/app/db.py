@@ -1,3 +1,12 @@
+"""
+db.py - Database Gatekeeper
+---------------------------
+What this file does:
+- Connects FastAPI to our Docker PostgreSQL database using the restricted `app_user` role.
+- Opens a fresh DB session for each API request (`get_db`) and safely closes it when done.
+- Sets the current company's `org_id` (`set_org_context`) so Postgres Row-Level Security keeps each company's data isolated.
+"""
+
 import os                                     # Read environment variables
 from dotenv import load_dotenv                # Load variables from .env
 from sqlalchemy import create_engine, text    # DB connection pool + safe SQL

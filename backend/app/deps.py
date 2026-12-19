@@ -1,3 +1,12 @@
+"""
+deps.py - API Security Guard (Dependencies)
+-------------------------------------------
+What this file does:
+- Runs automatically before protected API endpoints to read the `Bearer` JWT token from the request header.
+- Sets the user's `org_id` in the Postgres session (activating Row-Level Security) and confirms the user and organization are active and email-verified.
+- Provides `require_admin` and `require_employee` guards so employees cannot access manager-only routes.
+"""
+
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt

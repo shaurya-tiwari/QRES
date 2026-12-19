@@ -1,3 +1,12 @@
+"""
+auth.py - Password & JWT Security Toolkit
+-----------------------------------------
+What this file does:
+- Turns plain passwords into secure bcrypt hashes (`hash_password`) and checks them at login (`verify_password`).
+- Runs a dummy password check (`verify_dummy_password`) on unknown emails so attackers cannot guess registered emails by timing.
+- Creates and verifies signed 24-hour JWT login tokens (`create_access_token`, `decode_token`) containing `user_id`, `org_id`, and `role`.
+"""
+
 import os                                           # Read environment variables
 from datetime import datetime, timedelta, timezone  # Token issued/expiry timestamps
 import jwt                                          # Create and verify JWT tokens
@@ -15,6 +24,8 @@ JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_HOURS = 24
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+# Precomputed once at startup so unknown-email logins spend the same ~150ms bcrypt time
+_DUMMY_BCRYPT_HASH = pwd_context.hash("timing-attack-protection-dummy")
 
 
 def hash_password(password: str) -> str:
@@ -29,6 +40,11 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
     if not plain_password or not password_hash or len(plain_password.encode("utf-8")) > 72:
         return False
     return pwd_context.verify(plain_password, password_hash)
+
+
+def verify_dummy_password() -> None:
+    """Spend the same bcrypt time on unknown emails to prevent timing-based user enumeration."""
+    pwd_context.verify("dummy-password", _DUMMY_BCRYPT_HASH)
 
 
 def create_access_token(user_id: int, org_id: int, role: str, email: str) -> str:
