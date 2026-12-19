@@ -231,7 +231,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    S["1. Company Signs Up (POST /auth/signup-workspace)"] --> DB1["Postgres Creates Workspace + 5 Depts + Rules + Admin"]
+    S["1. New Admin Signs Up (Creates Workspace)"] --> DB1["Postgres Creates Workspace + 5 Depts + Rules + Admin"]
     DB1 --> V["2. Admin Verifies Email (POST /auth/verify-email)"]
     V --> L["3. Anyone Logs In (POST /auth/login)"]
     L --> R{"User Role?"}
