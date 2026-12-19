@@ -227,16 +227,33 @@ flowchart TD
 > **Guide:** Postgres is running! Set up the multi-tenant schema, company signup, email verify, shared login, and admin employee creation.  
 > **Where:** `backend/db/` (`schema_mt.sql`, `smoke_test_mt.sql`) and `backend/app/` (`db.py`, `auth.py`, `deps.py`, `main.py`, `login.py`, `manager.py`), tested at `http://127.0.0.1:8000/docs`.
 
-#### How Phase 1 Works (Simple Flow)
+#### Phase 1 System Design Flow (Admin `vikram@orbitdesk.com` + Employee `meera@orbitdesk.com`)
 
 ```mermaid
 flowchart TD
-    A["1. New Admin Signs Up"] --> B["Creates Workspace + 5 Depts + Admin"]
-    B --> C["2. Admin Verifies Email & Logs In"]
-    C --> D["3. Manager Dashboard Opens"]
-    D --> E["4. Admin Adds Employees (Same Org)"]
-    E --> F["5. Employee Logs In (Same /auth/login)"]
-    F --> G["6. Employee Queue Opens (Own Tickets)"]
+    A["1. Admin Sign Up: vikram@orbitdesk.com (POST /auth/signup-workspace)"] --> V["Pydantic Trim + NormalizedEmailStr + 72B Bcrypt"]
+    V --> DB1[("Postgres signup_workspace(): Org + 5 Depts + 8 Rules + Admin tv=1")]
+    DB1 --> R{"Token Lost or Expired?"}
+    R -- "Yes" --> RV["POST /auth/resend-verification (60s Cooldown, Anti-Enum 200)"]
+    RV --> VF["2. Verify Email: POST /auth/verify-email (SHA-256 Token)"]
+    R -- "No" --> VF
+
+    VF --> L["3. Shared Login: POST /auth/login (vikram@orbitdesk.com or meera@orbitdesk.com)"]
+    L --> CG["Burst Shield: Early 429 Cache + Semaphore(5) + Timing Guard + Pool Release"]
+    CG --> RL["Postgres record_login(): 0 Locks on Valid | Lock at 5 Fails"]
+    RL --> JWT["Issues Multi-Tenant JWT (sub, org_id, role, tv)"]
+
+    JWT --> DEP["4. API Guard (deps.py): Verify JWT + Match tv + SET LOCAL org_id (RLS)"]
+    DEP --> MCP{"must_change_password = True?"}
+    MCP -- "Yes (meera first login)" --> CP["403 Blocked -> POST /auth/change-password (tv+1, Old JWT 401, New JWT)"]
+    CP --> DEP
+    MCP -- "No" --> ROLE{"User Role?"}
+
+    ROLE -- "admin (vikram@orbitdesk.com)" --> ADM["Manager Access: POST /manager/employees (Adds meera@orbitdesk.com)"]
+    ADM --> DB2[("Postgres FORCE RLS + lock_dept(): Isolates Org & Routes Waiting Tickets")]
+    ADM -. "Creates Employee (must_change_password=True)" .-> L
+
+    ROLE -- "employee (meera@orbitdesk.com)" --> EMP["Employee Access Only (403 Blocked on /manager/*)"]
 ```
 
 ```text
@@ -247,17 +264,17 @@ flowchart TD
                             v
 ┌────────────────────────────────────────────────────────┐
 │ Next, set up db.py, auth.py & deps.py:                 │
-│  - app_user DB pool, bcrypt + JWT, role/org guards     │
+│  - Tunable DB pool (10+10), bcrypt/JWT+tv, role guards │
 └───────────────────────────┬────────────────────────────┘
                             v
 ┌────────────────────────────────────────────────────────┐
-│ Now build main.py (signup + email verify):             │
-│  - Creates company org + 5 depts + 8 rules + admin     │
+│ Now build main.py (signup + verify + resend):          │
+│  - Creates org + 5 depts + 8 rules + anti-enum resend  │
 └───────────────────────────┬────────────────────────────┘
                             v
 ┌────────────────────────────────────────────────────────┐
-│ Next, add login.py (POST /auth/login):                 │
-│  - Shared login for all orgs & roles (admin/emp)       │
+│ Next, add login.py (login + change-password):          │
+│  - Burst shield, lock-free valid login, tv+1 revoke    │
 └───────────────────────────┬────────────────────────────┘
                             v
 ┌────────────────────────────────────────────────────────┐
@@ -266,8 +283,9 @@ flowchart TD
 └───────────────────────────┬────────────────────────────┘
                             v
 ╔════════════════════════════════════════════════════════╗
-║ DONE WHEN: In /docs, admin signs up, verifies,         ║
-║ logs in & adds a new employee (201 Created).           ║
+║ DONE ✅ (VERIFIED): E2E Admin -> Employee workflow,    ║
+║ 25 concurrent logins, brute-force 429, resend cooldown,║
+║ token_version JWT revoke & FORCE RLS all pass live.    ║
 ╚════════════════════════════════════════════════════════╝
 ```
 
