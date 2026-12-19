@@ -231,14 +231,12 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    S["1. New Admin Signs Up (Creates Workspace)"] --> DB1["Postgres Creates Workspace + 5 Depts + Rules + Admin"]
-    DB1 --> V["2. Admin Verifies Email (POST /auth/verify-email)"]
-    V --> L["3. Anyone Logs In (POST /auth/login)"]
-    L --> R{"User Role?"}
-    R -- "Admin" --> MD["Manager Access: Add Employee (POST /manager/employees)"]
-    MD --> DB2["Saves New Employee Inside Same Company Only"]
-    DB2 --> L
-    R -- "Employee" --> ED["Employee Access: Sees Own Queue Only"]
+    A["1. New Admin Signs Up"] --> B["Creates Workspace + 5 Depts + Admin"]
+    B --> C["2. Admin Verifies Email & Logs In"]
+    C --> D["3. Manager Dashboard Opens"]
+    D --> E["4. Admin Adds Employees (Same Org)"]
+    E --> F["5. Employee Logs In (Same /auth/login)"]
+    F --> G["6. Employee Queue Opens (Own Tickets)"]
 ```
 
 ```text

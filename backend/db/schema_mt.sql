@@ -95,6 +95,7 @@ CREATE TABLE users (
   last_seen_at         TIMESTAMPTZ,
   email_verified_at    TIMESTAMPTZ,
   must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
+  token_version        INT NOT NULL DEFAULT 1 CHECK (token_version >= 1),
   failed_login_count   INT NOT NULL DEFAULT 0 CHECK (failed_login_count >= 0),
   locked_until         TIMESTAMPTZ,
   created_by           BIGINT,
@@ -441,10 +442,10 @@ END $$;
 CREATE FUNCTION auth_lookup_user(p_email citext)
 RETURNS TABLE (out_user_id bigint, out_org_id bigint, out_password_hash text, out_role user_role,
                out_is_active boolean, out_email_verified boolean, out_org_active boolean,
-               out_locked_until timestamptz, out_must_change_password boolean)
+               out_locked_until timestamptz, out_must_change_password boolean, out_token_version int)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT u.id, u.org_id, u.password_hash, u.role, u.is_active, u.email_verified_at IS NOT NULL,
-         o.is_active, u.locked_until, u.must_change_password
+         o.is_active, u.locked_until, u.must_change_password, u.token_version
     FROM users u JOIN organizations o ON o.id = u.org_id
    WHERE u.email = p_email
 $$;
@@ -453,11 +454,19 @@ CREATE FUNCTION record_login(p_user bigint, p_success boolean,
                              p_max_failures int DEFAULT 5, p_lock interval DEFAULT '15 minutes')
 RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
   UPDATE users
-     SET failed_login_count = CASE WHEN p_success THEN 0 ELSE failed_login_count + 1 END,
-         locked_until = CASE WHEN p_success THEN NULL
-                             WHEN failed_login_count + 1 >= p_max_failures THEN now() + p_lock
-                             ELSE locked_until END
+     SET failed_login_count = CASE
+           WHEN p_success THEN 0
+           WHEN locked_until IS NOT NULL AND locked_until > now() THEN failed_login_count
+           ELSE failed_login_count + 1
+         END,
+         locked_until = CASE
+           WHEN p_success THEN NULL
+           WHEN locked_until IS NOT NULL AND locked_until > now() THEN locked_until
+           WHEN failed_login_count + 1 >= p_max_failures THEN now() + p_lock
+           ELSE locked_until
+         END
    WHERE id = p_user
+     AND (NOT p_success OR failed_login_count > 0 OR locked_until IS NOT NULL)
 $$;
 
 CREATE FUNCTION verify_email(p_token_hash bytea) RETURNS bigint
@@ -469,6 +478,29 @@ BEGIN
   RETURNING user_id INTO v_user;
   IF v_user IS NULL THEN RETURN NULL; END IF;
   UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()) WHERE id = v_user;
+  RETURN v_user;
+END $$;
+
+CREATE FUNCTION resend_verification_token(
+  p_email citext, p_new_token_hash bytea,
+  p_verify_ttl interval DEFAULT '24 hours', p_cooldown interval DEFAULT '60 seconds'
+) RETURNS bigint
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_org bigint; v_user bigint; v_last timestamptz;
+BEGIN
+  SELECT u.org_id, u.id INTO v_org, v_user
+    FROM users u JOIN organizations o ON o.id = u.org_id
+   WHERE u.email = p_email AND u.is_active AND o.is_active AND u.email_verified_at IS NULL
+   FOR UPDATE OF u;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+
+  SELECT MAX(created_at) INTO v_last FROM email_verification_tokens WHERE user_id = v_user;
+  IF v_last IS NOT NULL AND now() - v_last < p_cooldown THEN RETURN NULL; END IF;
+
+  UPDATE email_verification_tokens SET used_at = now()
+   WHERE user_id = v_user AND used_at IS NULL;
+  INSERT INTO email_verification_tokens (org_id, user_id, token_hash, expires_at)
+  VALUES (v_org, v_user, p_new_token_hash, now() + p_verify_ttl);
   RETURN v_user;
 END $$;
 
@@ -948,10 +980,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON priority_rules TO app_user;
 GRANT SELECT, INSERT ON ticket_messages, ticket_assignments, ticket_events, department_corrections TO app_user;
 GRANT SELECT, INSERT, UPDATE ON ingestion_failures TO app_user;
 GRANT SELECT (id, org_id, name, email, role, post, department_id, is_active, availability, last_seen_at,
-              email_verified_at, must_change_password, created_by, created_at, updated_at) ON users TO app_user;
+              email_verified_at, must_change_password, token_version, created_by, created_at, updated_at) ON users TO app_user;
 GRANT INSERT ON users TO app_user;
 GRANT UPDATE (name, post, department_id, availability, last_seen_at, is_active, role,
-              must_change_password, password_hash) ON users TO app_user;
+              must_change_password, token_version, password_hash) ON users TO app_user;
 GRANT SELECT (id, org_id, email, display_name, imap_host, imap_port, imap_username, key_version, is_active,
               last_polled_at, last_error, consecutive_failures, created_by, created_at, updated_at) ON mailboxes TO app_user;
 GRANT INSERT ON mailboxes TO app_user;
@@ -988,7 +1020,7 @@ DO $$ DECLARE r record; BEGIN
                      'lock_dept','lock_message','claim_mailbox','release_mailbox') THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO worker_user', r.sig);
     END IF;
-    IF r.proname IN ('signup_workspace','auth_lookup_user','record_login','verify_email') THEN
+    IF r.proname IN ('signup_workspace','auth_lookup_user','record_login','verify_email','resend_verification_token') THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO app_user', r.sig);
     END IF;
     IF r.proname = 'app_org_id' THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO platform_fn', r.sig); END IF;

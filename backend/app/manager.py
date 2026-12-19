@@ -6,24 +6,32 @@ What this file does:
 - Currently lets the Admin create new employees inside their own organization (`POST /manager/employees`) and auto-assigns any waiting unassigned tickets in that department.
 """
 
+import logging                                                  # Log non-fatal routing warnings cleanly
+from typing import Annotated                                    # Attach strip+length constraints to Pydantic fields
 from fastapi import APIRouter, Depends, HTTPException, status   # APIRouter + role dependency + HTTP errors
-from pydantic import BaseModel, EmailStr, Field                 # Validate new employee JSON body
+from pydantic import BaseModel, StringConstraints               # Validate + trim new employee JSON body
 from sqlalchemy import text                                     # Safe parameterized SQL
 from sqlalchemy.exc import DBAPIError, IntegrityError           # Catch duplicate email / DB rule violations
 from sqlalchemy.orm import Session                              # DB session type hint
-from .auth import hash_password                                 # Bcrypt password hasher from auth.py
-from .db import get_db, set_org_context                         # DB session + RLS org_id setter
+from .auth import NewPasswordStr, NormalizedEmailStr, hash_password  # Shared validators + bcrypt hasher
+from .db import (                                               # DB session, RLS, retry, safe error helpers
+    get_db,
+    raise_safe_db_http_error,
+    run_with_db_retry,
+    set_org_context,
+)
 from .deps import require_admin                                 # Blocks non-admins & sets org RLS context
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/manager", tags=["Manager"])         # All routes here start with /manager
 
 
 class EmployeeCreateRequest(BaseModel):                         # JSON body for POST /manager/employees
-    name: str = Field(min_length=1, max_length=100)             # Employee full name
-    email: EmailStr                                             # Globally unique login email
-    post: str = Field(default="Support Engineer", max_length=100)  # Job title (optional default)
-    department: str = Field(min_length=1, max_length=50)        # e.g. UI, Backend, Payment, Delivery, Account
-    password: str = Field(min_length=8, max_length=72)          # Temporary password (must_change_password=True)
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]        # Trims & rejects blank "   " names (422)
+    email: NormalizedEmailStr                                   # Globally unique lowercase login email
+    post: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)] = "Support Engineer"  # Job title (no blank spaces)
+    department: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]   # e.g. UI, Backend, Payment, Delivery, Account
+    password: NewPasswordStr                                    # Temporary password (8-72 chars & <=72 UTF-8 bytes)
 
 
 @router.post("/employees", status_code=status.HTTP_201_CREATED)
@@ -65,20 +73,31 @@ def create_employee_account(
             },
         ).scalar()
         db.commit()                                             # Commit user creation before routing tickets
-    except IntegrityError:
+    except IntegrityError as integrity_error:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Email already registered")
+        if getattr(integrity_error.orig, "pgcode", None) == "23505":
+            raise HTTPException(status_code=409, detail="Email already registered")
+        raise_safe_db_http_error(integrity_error)               # Non-unique CHECK/FK failures map to safe 400 (never fake 409)
     except DBAPIError as db_error:
         db.rollback()
-        raise HTTPException(status_code=400, detail=str(db_error.orig))
+        raise_safe_db_http_error(db_error)                      # Map SQLSTATE safely (no raw schema leak)
 
-    # Golden rule: run route_unassigned in a fresh transaction after commit (new set_org_context needed!)
-    set_org_context(db, current_admin["org_id"])
-    assigned_waiting_tickets = db.execute(
-        text("SELECT route_unassigned(:department_id)"),
-        {"department_id": target_department["id"]},
-    ).scalar()
-    db.commit()
+    # Golden rule: run route_unassigned in a fresh retried transaction after commit
+    def _route_waiting():
+        set_org_context(db, current_admin["org_id"])
+        count = db.execute(
+            text("SELECT route_unassigned(:department_id)"),
+            {"department_id": target_department["id"]},
+        ).scalar()
+        db.commit()
+        return count
+
+    try:
+        assigned_waiting_tickets = run_with_db_retry(db, _route_waiting)
+    except DBAPIError:
+        # Employee is already committed; do not fail 201 if routing hits temporary contention
+        logger.warning("route_unassigned skipped after lock retries for dept_id=%s", target_department["id"])
+        assigned_waiting_tickets = 0
 
     return {
         "id": created_employee_id,
