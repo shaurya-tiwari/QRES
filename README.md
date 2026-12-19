@@ -8,8 +8,8 @@
 
 | Phase | Tech / Concept to Learn | Why We Use It |
 | :--- | :--- | :--- |
-| **Phase 0** | `venv`, `Docker + pgvector`, `.env` | Isolate packages, run Postgres + AI vectors cleanly, hide secrets |
-| **Phase 1** | `SQLAlchemy ORM`, `Alembic`, `passlib/bcrypt`, `JWT` | Python-to-SQL tables, schema migrations, safe auth & roles |
+| **Phase 0 ✅** | `venv`, `Docker + pgvector`, `.env` | Isolate packages, run Postgres + AI vectors cleanly, hide secrets |
+| **Phase 1 ✅** | `PostgreSQL RLS`, `passlib/bcrypt`, `PyJWT`, `APIRouter` | Multi-tenant org isolation, safe auth, role guards & onboarding |
 | **Phase 2** | `Stratified Split`, `TF-IDF + LogReg`, `Macro-F1` | Prevent test leakage, <10ms baseline NLP, fair 5-dept scoring |
 | **Phase 3** | `BeautifulSoup`, `Regex`, `pytest` | Strip noisy HTML, mask PII (`<EMAIL>`/`<PHONE>`), unit test |
 | **Phase 4** | `IMAP`, `Gmail App Passwords`, `APScheduler` | Poll unread inbox every 30s safely without crashing |
@@ -182,7 +182,7 @@ flowchart TD
 
 ---
 
-### Phase 0: Setup (Day 1) `[MVP]`
+### Phase 0: Setup (Day 1) `[MVP - COMPLETED ✅]`
 
 > **Learn First (Tech & Why):** `venv` (isolate project packages), `Docker + pgvector` (run Postgres + AI vector search cleanly without polluting Mac), `.env` (keep secrets out of Git).  
 > **Guide:** Let's start from zero—set up the repo, Python environment, Postgres container, and `.env` secrets before writing any app code.  
@@ -221,56 +221,55 @@ flowchart TD
 
 ---
 
-### Phase 1: Database + Login (Days 2-3) `[MVP]`
+### Phase 1: Multi-Tenant Database + Auth + Login (Days 2-3) `[MVP - COMPLETED ✅]`
 
-> **Learn First (Tech & Why):** `SQLAlchemy ORM` (Python classes -> SQL tables), `Alembic` (version-control DB schema), `passlib/bcrypt` (hash passwords safely), `JWT` (stateless role-based auth tokens).  
-> **Guide:** Postgres is running! Now let's create the core database tables, wire up JWT login, and seed our first admin and team.  
-> **Where:** `backend/` folder (`models.py`, `alembic/`, `auth.py`, `seed.py`), tested in browser at `http://localhost:8000/docs`.
+> **Learn First (Tech & Why):** `PostgreSQL Multi-Tenant + RLS` (keep every company's data isolated), `passlib/bcrypt` (hash passwords safely), `PyJWT` (stateless role & org tokens), `FastAPI APIRouter` (clean modular routes).  
+> **Guide:** Postgres is running! Set up the multi-tenant schema, company signup, email verify, shared login, and admin employee creation.  
+> **Where:** `backend/db/` (`schema_mt.sql`, `smoke_test_mt.sql`) and `backend/app/` (`db.py`, `auth.py`, `deps.py`, `main.py`, `login.py`, `manager.py`), tested at `http://127.0.0.1:8000/docs`.
+
+#### How Phase 1 Works (Simple Flow)
+
+```mermaid
+flowchart TD
+    S["1. Company Signs Up (POST /auth/signup-workspace)"] --> DB1["Postgres Creates Workspace + 5 Depts + Rules + Admin"]
+    DB1 --> V["2. Admin Verifies Email (POST /auth/verify-email)"]
+    V --> L["3. Anyone Logs In (POST /auth/login)"]
+    L --> R{"User Role?"}
+    R -- "Admin" --> MD["Manager Access: Add Employee (POST /manager/employees)"]
+    MD --> DB2["Saves New Employee Inside Same Company Only"]
+    DB2 --> L
+    R -- "Employee" --> ED["Employee Access: Sees Own Queue Only"]
+```
 
 ```text
 ┌────────────────────────────────────────────────────────┐
-│ First, define SQLAlchemy models:                       │
-│  - Where: backend/app/models.py                        │
-│  - Tables: departments, users, tickets,                │
-│    assignments, ticket_events                          │
+│ First, run schema_mt.sql + smoke_test_mt.sql:          │
+│  - 17 tables/partitions, RLS locks & DB functions      │
 └───────────────────────────┬────────────────────────────┘
                             v
 ┌────────────────────────────────────────────────────────┐
-│ Next, generate & run Alembic migration:                │
-│  - Where: backend/alembic/ (verify tables in Postgres) │
+│ Next, set up db.py, auth.py & deps.py:                 │
+│  - app_user DB pool, bcrypt + JWT, role/org guards     │
 └───────────────────────────┬────────────────────────────┘
                             v
 ┌────────────────────────────────────────────────────────┐
-│ Now seed the 5 departments:                            │
-│  - Where: backend/scripts/seed.py                      │
-│  - Depts: UI, Backend, Payment, Delivery, Account      │
+│ Now build main.py (signup + email verify):             │
+│  - Creates company org + 5 depts + 8 rules + admin     │
 └───────────────────────────┬────────────────────────────┘
                             v
 ┌────────────────────────────────────────────────────────┐
-│ Next, build password hashing + JWT login:              │
-│  - Where: backend/app/auth.py (passlib + PyJWT)        │
-│  - Route: POST /auth/login -> returns JWT token        │
+│ Next, add login.py (POST /auth/login):                 │
+│  - Shared login for all orgs & roles (admin/emp)       │
 └───────────────────────────┬────────────────────────────┘
                             v
 ┌────────────────────────────────────────────────────────┐
-│ Now add role-check dependency (admin / employee):      │
-│  - Where: backend/app/deps.py                          │
-└───────────────────────────┬────────────────────────────┘
-                            v
-┌────────────────────────────────────────────────────────┐
-│ Next, build employee creation API:                     │
-│  - Where: backend/app/routers/manager.py               │
-│  - POST /manager/employees (name,email,post,dept,pass) │
-└───────────────────────────┬────────────────────────────┘
-                            v
-┌────────────────────────────────────────────────────────┐
-│ Finally, seed 1 admin + 6 fake employees:              │
-│  - Where: backend/scripts/seed.py                      │
+│ Finally, add manager.py (POST /manager/employees):     │
+│  - Admin adds employees inside own org + auto-route    │
 └───────────────────────────┬────────────────────────────┘
                             v
 ╔════════════════════════════════════════════════════════╗
-║ DONE WHEN: In Swagger (localhost:8000/docs), admin     ║
-║ logs in and creates a new employee.                    ║
+║ DONE WHEN: In /docs, admin signs up, verifies,         ║
+║ logs in & adds a new employee (201 Created).           ║
 ╚════════════════════════════════════════════════════════╝
 ```
 
