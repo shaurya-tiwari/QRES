@@ -239,7 +239,7 @@ flowchart TD
     R -- "No" --> VF
 
     VF --> L["3. Shared Login: POST /auth/login (vikram@orbitdesk.com or meera@orbitdesk.com)"]
-    L --> CG["Burst Shield: Early 429 Cache + Semaphore(5) + Timing Guard + Pool Release"]
+    L --> CG["Burst Shield: OrderedDict LRU 429 Cache + Semaphore(5) + Timing Guard + Pool Release"]
     CG --> RL["Postgres record_login(): 0 Locks on Valid | Lock at 5 Fails"]
     RL --> JWT["Issues Multi-Tenant JWT (sub, org_id, role, tv)"]
 
@@ -264,7 +264,7 @@ flowchart TD
                             v
 ┌────────────────────────────────────────────────────────┐
 │ Next, set up db.py, auth.py & deps.py:                 │
-│  - Tunable DB pool (10+10), bcrypt/JWT+tv, role guards │
+│  - Tunable pool (10+10, 57014->504), JWT+tv, RLS guard │
 └───────────────────────────┬────────────────────────────┘
                             v
 ┌────────────────────────────────────────────────────────┐
@@ -274,18 +274,18 @@ flowchart TD
                             v
 ┌────────────────────────────────────────────────────────┐
 │ Next, add login.py (login + change-password):          │
-│  - Burst shield, lock-free valid login, tv+1 revoke    │
+│  - LRU lock cache, shared attempt helper, tv+1 revoke  │
 └───────────────────────────┬────────────────────────────┘
                             v
 ┌────────────────────────────────────────────────────────┐
 │ Finally, add manager.py (POST /manager/employees):     │
-│  - Admin adds employees inside own org + auto-route    │
+│  - Pool release before bcrypt, RLS re-bind, auto-route │
 └───────────────────────────┬────────────────────────────┘
                             v
 ╔════════════════════════════════════════════════════════╗
-║ DONE ✅ (VERIFIED): E2E Admin -> Employee workflow,    ║
-║ 25 concurrent logins, brute-force 429, resend cooldown,║
-║ token_version JWT revoke & FORCE RLS all pass live.    ║
+║ DONE ✅ (COMPLETE & POLISHED): E2E Admin -> Employee,  ║
+║ 25 concurrent logins, brute-force 429, LRU lock cache, ║
+║ resend cooldown, tv+1 revoke & FORCE RLS all verified. ║
 ╚════════════════════════════════════════════════════════╝
 ```
 
