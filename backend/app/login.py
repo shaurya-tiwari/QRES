@@ -1,12 +1,13 @@
 """
-login.py - Shared Login Route (POST /auth/login)
-------------------------------------------------
+login.py - Shared Login & Password Change Routes (/auth/login, /auth/change-password)
+-------------------------------------------------------------------------------------
 What this file does:
-- Handles sign-in for both Admins and Employees across all companies from one shared login endpoint.
+- Handles sign-in for both Admins and Employees across all companies from one shared login endpoint with LRU lock cache & burst limits.
 - Looks up the user by email, blocks locked/inactive/unverified accounts, checks the bcrypt password, and tracks failed attempts.
-- Returns a signed JWT token (`access_token`) plus user `role` and `org_id` so the UI knows whether to open the Manager or Employee dashboard.
+- Returns a signed JWT token (`access_token`) plus user `role`, `org_id`, and `token_version` (`tv`); `/auth/change-password` bumps `tv` to instantly revoke old tokens.
 """
 
+from collections import OrderedDict                                           # O(1) LRU eviction for bounded lock cache
 from datetime import datetime, timezone                                         # Get current UTC time to compare locked_until
 import threading                                                                # Striped semaphores + bounded lock cache for burst protection
 import zlib                                                                     # Deterministic email-to-bucket hash across requests
@@ -33,10 +34,43 @@ from .deps import get_authenticated_user                                        
 
 router = APIRouter(prefix="/auth", tags=["Auth"])                               # Prefix all routes here with /auth & group in Swagger
 
+class _EmailLockCache:
+    """Thread-safe O(1) LRU cache mapping locked emails to their unlock UTC timestamp."""
+
+    def __init__(self, max_entries: int = 10000) -> None:
+        self._max_entries = max_entries
+        self._entries: OrderedDict[str, datetime] = OrderedDict()
+        self._guard = threading.Lock()
+
+    def get_active_lock(self, email_key: str) -> datetime | None:
+        """Return active lock time (refreshing LRU order), or None if absent/expired."""
+        now_utc = datetime.now(timezone.utc)
+        with self._guard:
+            locked_until = self._entries.get(email_key)
+            if not locked_until:
+                return None
+            if locked_until > now_utc:
+                self._entries.move_to_end(email_key)                            # O(1) mark as most recently used
+                return locked_until
+            self._entries.pop(email_key, None)                                  # Auto-clean expired lock entry
+            return None
+
+    def set(self, email_key: str, locked_until: datetime | None) -> None:
+        """Save active lock (evicting oldest 1 item when full) or clear on success."""
+        with self._guard:
+            if not locked_until:
+                self._entries.pop(email_key, None)
+                return
+            if email_key in self._entries:
+                self._entries.move_to_end(email_key)
+            elif len(self._entries) >= self._max_entries:
+                self._entries.popitem(last=False)                               # O(1) evict oldest, never flush all locks
+            self._entries[email_key] = locked_until
+
+
 # 256 fixed semaphore buckets: caps per-email parallel bcrypts at 5 without memory leaks
 _EMAIL_AUTH_SEMAPHORES = [threading.BoundedSemaphore(5) for _ in range(256)]
-_LOCKED_CACHE_GUARD = threading.Lock()                                          # Thread-safe lock protecting _LOCKED_UNTIL_CACHE
-_LOCKED_UNTIL_CACHE: dict[str, datetime] = {}                                   # Short-circuit locked emails before DB/bcrypt
+_LOCK_CACHE = _EmailLockCache(max_entries=10000)
 
 
 def _get_email_semaphore(email_key: str) -> threading.BoundedSemaphore:
@@ -46,25 +80,39 @@ def _get_email_semaphore(email_key: str) -> threading.BoundedSemaphore:
 
 def _raise_if_cached_locked(email_key: str) -> None:
     """Return 429 immediately if email is locked, skipping DB query and ~150ms bcrypt."""
-    now_utc = datetime.now(timezone.utc)
-    with _LOCKED_CACHE_GUARD:
-        locked_until = _LOCKED_UNTIL_CACHE.get(email_key)
-        if not locked_until:
-            return
-        if locked_until > now_utc:
-            raise HTTPException(status_code=429, detail="Account temporarily locked. Try again later.")
-        _LOCKED_UNTIL_CACHE.pop(email_key, None)                                # Auto-clean expired lock entries
+    if _LOCK_CACHE.get_active_lock(email_key):
+        raise HTTPException(status_code=429, detail="Account temporarily locked. Try again later.")
 
 
-def _cache_email_lock(email_key: str, locked_until: datetime | None) -> None:
-    """Save active lock timestamp in bounded memory, or clear it on successful login."""
-    with _LOCKED_CACHE_GUARD:
-        if not locked_until:
-            _LOCKED_UNTIL_CACHE.pop(email_key, None)
-            return
-        if len(_LOCKED_UNTIL_CACHE) >= 10000:                                    # Cap cache size against random-email flood
-            _LOCKED_UNTIL_CACHE.clear()
-        _LOCKED_UNTIL_CACHE[email_key] = locked_until
+def _record_login_and_check_lock(db: Session, user_id: int, email_key: str, is_valid: bool) -> bool:
+    """Persist login/password attempt, update LRU lock cache if triggered, and return locked status."""
+    def _run():
+        db.execute(
+            text("SELECT record_login(:user_id, :login_succeeded)"),            # Lock-free on clean valid logins; resets or locks on failures
+            {"user_id": user_id, "login_succeeded": is_valid},
+        )
+        locked_now = None
+        if not is_valid:
+            lock_row = db.execute(
+                text("SELECT out_locked_until FROM auth_lookup_user(:email)"),
+                {"email": email_key},
+            ).mappings().first()                                                # Check inside same txn if this failure triggered lock
+            locked_now = lock_row["out_locked_until"] if lock_row else None
+        db.commit()                                                             # Persist attempt & return connection to pool
+        return locked_now
+
+    try:
+        updated_locked_until = run_with_db_retry(db, _run)
+    except DBAPIError as db_error:
+        raise_safe_db_http_error(db_error)
+
+    if is_valid:
+        _LOCK_CACHE.set(email_key, None)
+        return False
+    if updated_locked_until and updated_locked_until > datetime.now(timezone.utc):
+        _LOCK_CACHE.set(email_key, updated_locked_until)                        # Blocks repeat tries on login & change-password with 429
+        return True
+    return False
 
 
 class LoginRequest(BaseModel):                                                  # Blueprint for POST /auth/login request JSON
@@ -113,7 +161,7 @@ def login_user(login_body: LoginRequest, db: Session = Depends(get_db)):        
         current_utc_time = datetime.now(timezone.utc)
         account_locked_until = matched_user_record["out_locked_until"]
         if account_locked_until and account_locked_until > current_utc_time:
-            _cache_email_lock(email_key, account_locked_until)
+            _LOCK_CACHE.set(email_key, account_locked_until)
             raise HTTPException(status_code=429, detail="Account temporarily locked. Try again later.")
 
         # Step 4: Verify entered password (CPU-only, no DB connection held) & record attempt with retry
@@ -121,37 +169,13 @@ def login_user(login_body: LoginRequest, db: Session = Depends(get_db)):        
             login_body.password,
             matched_user_record["out_password_hash"],
         )
-
-        def _record_login_attempt():
-            db.execute(
-                text("SELECT record_login(:user_id, :login_succeeded)"),        # Lock-free on clean valid logins; resets or locks on failures
-                {
-                    "user_id": matched_user_record["out_user_id"],
-                    "login_succeeded": is_password_valid,
-                },
-            )
-            locked_now = None
-            if not is_password_valid:
-                lock_row = db.execute(
-                    text("SELECT out_locked_until FROM auth_lookup_user(:email)"),
-                    {"email": login_body.email},
-                ).mappings().first()                                          # Check inside same txn if this failure triggered lock
-                locked_now = lock_row["out_locked_until"] if lock_row else None
-            db.commit()                                                         # Persist attempt & return connection to pool
-            return locked_now
-
-        try:
-            updated_locked_until = run_with_db_retry(db, _record_login_attempt)
-        except DBAPIError as db_error:
-            raise_safe_db_http_error(db_error)
-
+        is_now_locked = _record_login_and_check_lock(
+            db, matched_user_record["out_user_id"], email_key, is_password_valid
+        )
         if not is_password_valid:
-            if updated_locked_until and updated_locked_until > datetime.now(timezone.utc):
-                _cache_email_lock(email_key, updated_locked_until)            # Blocks waiting threads #6-#20 with 429 (0 bcrypt CPU)
+            if is_now_locked:
                 raise HTTPException(status_code=429, detail="Account temporarily locked. Try again later.")
             raise HTTPException(status_code=401, detail="Invalid email or password")
-
-        _cache_email_lock(email_key, None)                                      # Clear any expired/stale cache entry on success
     finally:
         email_semaphore.release()                                               # Always release bucket slot before profile fetch/exit
 
@@ -214,11 +238,14 @@ def change_password(
     if password_body.new_password == password_body.current_password:
         raise HTTPException(status_code=400, detail="New password must be different from current password")
 
+    email_key = str(current_user["email"]).strip().lower()
+    _raise_if_cached_locked(email_key)                                          # Instant 429 if locked (0 DB & 0 bcrypt)
+
     # Step 1: Fetch password hash & lockout state, then release DB connection before ~300ms bcrypt
     def _lookup_auth_record():
         row = db.execute(
             text("SELECT out_password_hash, out_locked_until FROM auth_lookup_user(:email)"),
-            {"email": current_user["email"]},
+            {"email": email_key},
         ).mappings().first()
         record = dict(row) if row else None
         db.rollback()                                                           # Release DB pool slot before CPU-heavy bcrypt
@@ -229,27 +256,19 @@ def change_password(
     except DBAPIError as db_error:
         raise_safe_db_http_error(db_error)
 
-    # Step 2: Check brute-force lock before touching bcrypt
+    # Step 2: Check brute-force lock before touching bcrypt (and warm LRU cache)
     current_utc_time = datetime.now(timezone.utc)
     if auth_record and auth_record["out_locked_until"] and auth_record["out_locked_until"] > current_utc_time:
+        _LOCK_CACHE.set(email_key, auth_record["out_locked_until"])
         raise HTTPException(status_code=429, detail="Account temporarily locked. Try again later.")
 
-    # Step 3: Verify current_password (CPU-only, 0 DB held); record & reject on mismatch
+    # Step 3: Verify current_password (CPU-only, 0 DB held); record & cache lock on 5th mismatch
     is_current_valid = bool(
         auth_record and verify_password(password_body.current_password, auth_record["out_password_hash"])
     )
     if not is_current_valid:
-        def _record_failed_change():
-            db.execute(
-                text("SELECT record_login(:user_id, false)"),
-                {"user_id": current_user["id"]},
-            )
-            db.commit()
-
-        try:
-            run_with_db_retry(db, _record_failed_change)
-        except DBAPIError as db_error:
-            raise_safe_db_http_error(db_error)
+        if _record_login_and_check_lock(db, current_user["id"], email_key, False):
+            raise HTTPException(status_code=429, detail="Account temporarily locked. Try again later.")
         raise HTTPException(status_code=401, detail="Current password is incorrect")
 
     # Step 4: Hash new password (0 DB held), then atomically update password + bump token_version

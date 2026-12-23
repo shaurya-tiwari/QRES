@@ -41,11 +41,21 @@ def create_employee_account(
     db: Session = Depends(get_db),
 ):
     """Admin-only: create an employee inside the admin's org and route waiting tickets."""
-    # Find department inside this admin's organization only (RLS is already active)
-    target_department = db.execute(
-        text("SELECT id, name FROM departments WHERE name = :department_name AND is_active"),
-        {"department_name": employee_body.department},
-    ).mappings().first()
+    # Step 1: Look up department inside admin's org & release DB connection before ~150ms bcrypt
+    def _find_department():
+        set_org_context(db, current_admin["org_id"])            # Re-bind RLS on every retry (rollback clears SET LOCAL)
+        row = db.execute(
+            text("SELECT id, name FROM departments WHERE name = :department_name AND is_active"),
+            {"department_name": employee_body.department},
+        ).mappings().first()
+        department_data = dict(row) if row else None            # Copy row before closing read transaction
+        db.rollback()                                           # Return DB pool slot before CPU-heavy bcrypt
+        return department_data
+
+    try:
+        target_department = run_with_db_retry(db, _find_department)
+    except DBAPIError as db_error:
+        raise_safe_db_http_error(db_error)                      # Map lock/timeout safely instead of 500 crash
 
     if not target_department:
         raise HTTPException(
@@ -53,9 +63,12 @@ def create_employee_account(
             detail=f"Department '{employee_body.department}' not found",
         )
 
-    # Create employee atomically via Postgres create_employee() function
+    # Step 2: Hash temp password with 0 DB connections held (~150ms CPU bcrypt)
+    hashed_temp_password = hash_password(employee_body.password)
+
+    # Step 3: Start a fresh RLS-scoped transaction & create employee atomically
     try:
-        hashed_temp_password = hash_password(employee_body.password)
+        set_org_context(db, current_admin["org_id"])            # Required again because Step 1 released SET LOCAL
         created_employee_id = db.execute(
             text(
                 "SELECT create_employee("

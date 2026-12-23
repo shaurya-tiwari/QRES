@@ -4,7 +4,7 @@ main.py - FastAPI Entry Point (Main Switchboard)
 What this file does:
 - Starts the Qres web server (`uvicorn backend.app.main:app`) and generates Swagger UI (`/docs`).
 - Connects modular route files (`login.py`, `manager.py`) into one app.
-- Exposes public onboarding endpoints: `/health`, `/auth/signup-workspace` (create company + admin), and `/auth/verify-email` (confirm email token).
+- Exposes public onboarding endpoints: `/health`, `/auth/signup-workspace` (create company + admin), `/auth/verify-email` (confirm email token), and `/auth/resend-verification` (60s cooldown, anti-enumeration).
 """
 
 import hashlib                                              # SHA-256 hash for verify tokens (DB stores hash, not raw)

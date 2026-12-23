@@ -58,6 +58,7 @@ _SAFE_DB_ERRORS = {
     "TK011": (400, "Cannot remove or deactivate the last active admin."),
     "40P01": (503, "System is busy (deadlock). Please retry in a moment."),
     "55P03": (503, "System is busy (lock timeout). Please retry in a moment."),
+    "57014": (504, "Request took too long. Please try again."),
 }
 
 
