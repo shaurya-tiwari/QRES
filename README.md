@@ -594,7 +594,7 @@ flowchart TD
 │ First, write process_mail(mail) in 1 DB transaction:   │
 │  - Where: worker/pipeline.py                           │
 │  - dup check -> clean -> predict -> priority ->        │
-│    route -> DB save (needs_review=True if conf < 0.5)  │
+│    route -> DB save + needs_review from ml/predict.py  │
 └───────────────────────────┬────────────────────────────┘
                             v
 ┌────────────────────────────────────────────────────────┐
@@ -614,6 +614,15 @@ flowchart TD
 ║ `tickets` with right dept, priority, and employee.     ║
 ╚════════════════════════════════════════════════════════╝
 ```
+
+> **TODO (Phase 7 — Required Fix: Align `needs_review` Threshold in DB):**  
+> - **Where:** [schema_mt.sql:L724](backend/db/schema_mt.sql#L724) and [L729](backend/db/schema_mt.sql#L729) inside `ingest_email()` currently hardcode `coalesce(p_confidence < 0.5, FALSE)` (both for `tickets.needs_review` and the `flagged_review` event), while tuned [metrics.json](ml/reports/metrics.json) uses **`0.40`**.  
+> - **Action:** Pass `p_needs_review boolean DEFAULT NULL` directly from `ml/predict.py`'s `predict_with_review()` into `ingest_email()` (falling back to `p_confidence < 0.40` only if `NULL`).  
+> - **Why Required:**  
+>   1. **Stops alert fatigue:** On `val.csv`, `0.50` flags **`26.1%`** of emails vs **`14.2%`** at **`0.40`** (auto-routed accuracy stays **`95.8%`**).  
+>   2. **Keeps `ml/predict.py` safety guards alive:** Without passing `p_needs_review`, Postgres ignores the `< 2` known-words guard (`.nnz < 2`) and the inactive-department conflict flag (`inactive_top_conflict`).  
+>   3. **Single source of truth:** Future Phase 12 threshold updates in `metrics.json` will stay synced with both `tickets.needs_review` and `ticket_events` (`flagged_review`).  
+> - *(Note: Assumption A-4 — adding `description` + `embedding vector(384)` to `departments` — is already tracked under Phase 10 below.)*
 
 ---
 
