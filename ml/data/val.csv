@@ -1,0 +1,338 @@
+text,department,source
+"I have to see the methods for shipping, I need help",Delivery,bitext
+"I need to open a new fucking standard account, help me",Account,bitext
+My booking details are not fetching.,Backend,synthetic
+notifying of problem creating user profile,Account,bitext
+want help to see how soon can i expect the package,Delivery,bitext
+"Tracking info does not load, the wheel just turns.",Backend,synthetic
+"the payment failed, could I notify of an error with payment?",Payment,bitext
+I'm trying to obtain a rebat of money,Payment,bitext
+"One checkbox is missing its box, only the label is there and clicking it does nothing.",UI,synthetic
+"Database connection failed, it says, when I open my account.",Backend,synthetic
+i have to download the invoices from,Payment,bitext
+The QR code image is too blurry to scan.,UI,synthetic
+Two sentences of the error are squeezed in a tiny box and most of it is hidden.,UI,synthetic
+I expect a reufnd of,Payment,bitext
+I want help seeing your available payment options,Payment,bitext
+"Chat history cannot be retrieved, server returns nothing.",Backend,synthetic
+Got an alert about a login from a country I have never visited.,Account,synthetic
+i want assistance solving a trouble with online payment,Payment,bitext
+Code snippets stretch the help article off the side of my screen.,UI,synthetic
+Getting a bad gateway when I open the admin logs.,Backend,synthetic
+I do not know how I could receive a reimbursement of money,Payment,bitext
+The push notification service stopped sending yesterday.,Backend,synthetic
+is it possible to download the invoice from,Payment,bitext
+I want to receive a reimbursement of my money,Payment,bitext
+help me to enter a diffreent delivery address,Delivery,bitext
+Fonts look totally broken after the last update.,UI,synthetic
+need assistance seeing ur accepted payment modalities,Payment,bitext
+The keyboard on my phone hides the send button and the page will not scroll.,UI,synthetic
+where do i check the status of order,Delivery,bitext
+i have an error trying to change my address,Delivery,bitext
+Your servers are down again arent they?,Backend,synthetic
+"No SMS, no email, no call, how am I supposed to verify?",Account,synthetic
+Delivery status API returns null for shipped orders.,Backend,synthetic
+"Still no sign of the money for my failed booking, its been a week.",Payment,synthetic
+I need help to find bill,Payment,bitext
+"Dashboard widgets all show 500 once I sign in, only the logout link works.",Backend,synthetic
+All the emojis and symbols show as question marks.,UI,synthetic
+I returned the item two weeks back and im still waiting for my money.,Payment,synthetic
+I have got to take a quick look at my invoice,Payment,bitext
+shipnents to,Delivery,bitext
+Why does a simple search take 25 seconds,Backend,synthetic
+"Kindly fix the address form, the error line is clipped at the right margin.",UI,synthetic
+"Tried Chrome and Firefox, the register button fails on both.",UI,synthetic
+help to inform of errors with online payments,Payment,bitext
+"Dark theme keeps the dropdown bright white, please make it consistant.",UI,synthetic
+The error for invalid PIN code is only showing the last part of the sentence.,UI,synthetic
+The newsletter job sent to users who opted out.,Backend,synthetic
+help me checking the goddamn reimbursement current status,Payment,bitext
+i have got to track purchase help me,Delivery,bitext
+The analytics API takes 60 seconds and then fails.,Backend,synthetic
+I don't know what I need to do to cancel the account,Account,bitext
+The attachment icon is upside down.,UI,synthetic
+"I can't remember my access key, I want to reset it",Account,bitext
+where to check how long the shipping takes?,Delivery,bitext
+need help to see when my parcel is going to arrive,Delivery,bitext
+Toggle wont move.,UI,synthetic
+wanna ope a premium account could i get some help,Account,bitext
+"Phone number already registered, but I never signed up with you.",Account,synthetic
+"I want to close my membership permanently, where is the option?",Account,synthetic
+i do not have a account want help signing up,Account,bitext
+i do nmot know what to do to change my delivery address,Delivery,bitext
+"Honestly the worst sign in experience, I have given up twice today.",Account,synthetic
+The email change asks me to confirm from the inbox I dont have access to.,Account,synthetic
+Half my grocery items were not in the bag.,Delivery,synthetic
+I need assistance seeing my bill,Payment,bitext
+The pricing table spills past the right edge on my iPhone.,UI,synthetic
+I would like to submit the delivery address,Delivery,bitext
+I need help to check what shipment methods are available,Delivery,bitext
+assistance using the standard profile,Account,bitext
+rebate,Payment,bitext
+Constant timeouts!!,Backend,synthetic
+are the charges of ur services reimbursable,Payment,bitext
+The order list is stuck on Fetching data.,Backend,synthetic
+assistance seeing how soon can I expect my item,Delivery,bitext
+Video processing failed on your server.,Backend,synthetic
+can ya show me the status of order,Delivery,bitext
+The view switcher list is cut off after the second choice.,UI,synthetic
+My profile asks for verification again every single day.,Account,synthetic
+what do i have to do to inform of a signup error,Account,bitext
+The stop notifications setting is not saved on the server.,Backend,synthetic
+Tracking has not updated since Monday.,Delivery,synthetic
+Parcel is held for address verification but no one has contacted me.,Delivery,synthetic
+problems with my PIN retrieval,Account,bitext
+The logout confirmation stays on screen after I choose No.,UI,synthetic
+The history endpoint returns only error text since the weekend.,Backend,synthetic
+The download icon is so tiny and blurry I didnt know what it was.,UI,synthetic
+want help seeing what options for delivery i can choose,Delivery,bitext
+Your system blocked me and I did nothing wrong.,Account,synthetic
+"The layout doesnt fit my screen at all, everything hangs over the edge.",UI,synthetic
+"The table stripes alternate between dark blue and black with black text, so every second row is unreadable for me.",UI,synthetic
+The colour of the warning message looks exactly like the success message.,UI,synthetic
+Free gift mentioned on the order was not included.,Delivery,synthetic
+Account creation returns a conflict error although the email is brand new.,Backend,synthetic
+information about updating my address,Delivery,bitext
+Tax amount on the invoice doesnt add up.,Payment,synthetic
+Charts in dark mode have black labels. Completely useless.,UI,synthetic
+Is it possible to change the address after it has been shipped?,Delivery,synthetic
+When I open the time dropdown the whole page locks up.,UI,synthetic
+The tax calculation service is returning zero for all items.,Backend,synthetic
+The activation link leads to an invalid token message.,Account,synthetic
+"I lost the access key of my account, help me reset it",Account,bitext
+Calendar sync throws an error on every refresh.,Backend,synthetic
+I am trying to obtain a reimbursement,Payment,bitext
+I want assistance to inform of errors with registrations,Account,bitext
+Cashback got credited and then disappeared the next day.,Payment,synthetic
+Long order IDs push the whole screen wider on mobile.,UI,synthetic
+I want assistance changing to the premium account,Account,bitext
+wanna see the statusof order i need help,Delivery,bitext
+i have got to create a account,Account,bitext
+Title text is sitting over the image caption and it looks like a jumble.,UI,synthetic
+Time stamps returned by the API are off by five and a half hours.,Backend,synthetic
+An exception message appeared when I applied two filters.,Backend,synthetic
+I received a password change alert that I never requested.,Account,synthetic
+The voucher generation service is failing for corporate orders.,Backend,synthetic
+The submit button is white with white text. How is anyone supposed to see that?,UI,synthetic
+The request took forever and then gave up with a timeout.,Backend,synthetic
+Could you please check the spacing on the pricing cards? Two of them overlap slightly.,UI,synthetic
+The white box around the logo looks really ugly in dark mode.,UI,synthetic
+Everything on the page has a weird green tint today.,UI,synthetic
+503 errors are spiking for our team.,Backend,synthetic
+The tracking page is frozen on order packed.,Delivery,synthetic
+"I want to correct my address, I need help",Delivery,bitext
+"I need to locate purchase , how do I do it?",Delivery,bitext
+how to check how soon can I expect my article?,Delivery,bitext
+what do I need to do to check your allowed payment options?,Payment,bitext
+"The terms window scrolls the page behind it instead of its own text, so I never reach the close button.",UI,synthetic
+give me information about updating my delivery address,Delivery,bitext
+help me set up the shipping address,Delivery,bitext
+I don't know how to retrieve my goddamn user PIN code,Account,bitext
+can ugive me information about changing my delivery address,Delivery,bitext
+how can I find bill ?,Payment,bitext
+there are issues setting up the new shipping address,Delivery,bitext
+delete standard acvount,Account,bitext
+I was charged for the yearly plan when I selected monthly.,Payment,synthetic
+"I cannot upload my assignment, the server drops it each time and submission closes in an hour!!",Backend,synthetic
+Uploading photos keeps failing even on fast wifi.,Backend,synthetic
+what do i need to do to create a account,Account,bitext
+"Everything was fine until I logged in, then the main panel returned error 500.",Backend,synthetic
+I want assistance to inform of a problem with payment,Payment,bitext
+i dont know what i need to do to restore my profile key,Account,bitext
+"Every POST request is failing, GET requests are okay.",Backend,synthetic
+inform of a registration problem,Account,bitext
+i have to list the available payment options,Payment,bitext
+see the ETA of purchase,Delivery,bitext
+"page wobbles sideways when I try to scroll down, very irritating",UI,synthetic
+Loading spinner is a pixelated mess.,UI,synthetic
+I try to check the restitution status,Payment,bitext
+what do I have to do to change my delivery address?,Delivery,bitext
+i try to receive a rebate of money,Payment,bitext
+"503 on every page, please fix urgently.",Backend,synthetic
+The banner text overlaps the menu when I zoom to 125 percent.,UI,synthetic
+wanna change the personal details i need help,Account,bitext
+why I cannot submit the delivery address valid,Delivery,bitext
+where can i check what payment methoda ya accept,Payment,bitext
+The cookie popup has no working close option on mobile.,UI,synthetic
+i dont know how to report an issue with an signup,Account,bitext
+The banner image is stretched and everyone in it looks squashed.,UI,synthetic
+"I cant uncheck the paid add-on, please sort this out urgently.",UI,synthetic
+The required field asterisk is nearly invisible.,UI,synthetic
+how can I get information about my account removal?,Account,bitext
+"I am frustrated, this is the third time I am reporting the crooked cards on the account page.",UI,synthetic
+"Lost connection to the database while I was submitting marks, half of them are gone.",Backend,synthetic
+They delivered a different brand than what I paid for.,Delivery,synthetic
+Changes I save show up only after an hour.,Backend,synthetic
+how to modify the damn information on my user?,Account,bitext
+i dont know how to check purchase status,Delivery,bitext
+I updated my number but the API still returns the old one.,Backend,synthetic
+I want to check what delivery methods are available,Delivery,bitext
+The quantity dropdown resets to 1 every time.,UI,synthetic
+"The mandatory field message is covered by the next input, I only see a sliver of red.",UI,synthetic
+Retry button doesnt retry anything.,UI,synthetic
+help me to list ur available payment options,Payment,bitext
+The theme color on mobile does not match the desktop one at all.,UI,synthetic
+"Kindly look into it, Rs 5,000 added to wallet has not reflected.",Payment,synthetic
+The waiting list service skipped my position.,Backend,synthetic
+My history tab loads endlessly on both phone and laptop.,Backend,synthetic
+updating user profile,Account,bitext
+The order API is returning null for the total amount.,Backend,synthetic
+where can i list ur accepted payment methods,Payment,bitext
+howcan i receive a reimbursement,Payment,bitext
+I do not know what I have to do to get refunds of my money,Payment,bitext
+The booking API accepted the same seat twice.,Backend,synthetic
+The health check passes but every real request fails.,Backend,synthetic
+Link expired. Again. That is the fourth one.,Account,synthetic
+The API version you announced returns not found for every route.,Backend,synthetic
+The page is wider than my phone screen and I have to swipe sideways to read anything.,UI,synthetic
+i do not know how i can enter a delivery address,Delivery,bitext
+assistance to check what shipping options uoffer,Delivery,bitext
+The API takes parameters in the docs that the server rejects.,Backend,synthetic
+"I have lost the password of my user, help me reset it",Account,bitext
+I need assistance solving a trouble with payment,Payment,bitext
+Getting server error while uploading documents.,Backend,synthetic
+"The bank says the charge was from you, but I have no active plan.",Payment,synthetic
+Data I entered yesterday is not present on the server today.,Backend,synthetic
+Esc key does not close the image preview anymore.,UI,synthetic
+i have padi for an order i need to get a reimbursement,Payment,bitext
+I am waiting for an refund of,Payment,bitext
+want assitsance using the platinum account,Account,bitext
+"Hi, the terms checkbox does not respond, so I am unable to finish registration.",UI,synthetic
+The student discount was not considered in my total.,Payment,synthetic
+Meeting links are not being generated by the system.,Backend,synthetic
+My uploaded resume disappears and the server reports an error.,Backend,synthetic
+help me to close the platinum account,Account,bitext
+My reports table spills out of the screen and the last column is cut off.,UI,synthetic
+what do i need to do to check the status of the restitution,Payment,bitext
+I want to list your allowed payment modalities,Payment,bitext
+"Remember me doesnt remember, I have to log in every single time.",Account,synthetic
+"Text in the chat bubbles is light grey on white, I have to squint.",UI,synthetic
+how to set the delivery address up?,Delivery,bitext
+Timeouts on login every evening around 8 pm.,Backend,synthetic
+assistance to see the ETA of order,Delivery,bitext
+"I cant add a comment, the service replies with an error.",Backend,synthetic
+I need assistance reporting an issue with bloody signup,Account,bitext
+"Dented tin and broken seal, I am not going to use this.",Delivery,synthetic
+The sticky bottom bar is wider than the screen and the last button is missing.,UI,synthetic
+help to check the status of my compensation,Payment,bitext
+i dont know what i have to do to update my shipping address,Delivery,bitext
+The print button is half off the page.,UI,synthetic
+"Nothing works, every action returns a server error and our whole team is stuck.",Backend,synthetic
+The delete warning popup has its buttons cut off so I cant cancel or continue.,UI,synthetic
+i do not know what to do to change to the standard account,Account,bitext
+i cannot pay i have to report goddamn payment issues,Payment,bitext
+Flag icons beside the language options are not appearing.,UI,synthetic
+is it possible to look for my bill,Payment,bitext
+why cant i click the login button?? nothing happens,UI,synthetic
+Reset mail never shows up in my inbox.,Account,synthetic
+"The server cannot process my request, that is the only explanation given.",Backend,synthetic
+how can I use the freemium account?,Account,bitext
+The delivery estimate service returns dates in the past.,Backend,synthetic
+help me to see when will my item arrive,Delivery,bitext
+howq can i set up the secondary delivery address,Delivery,bitext
+"Without calling, the agent left it outside in the rain.",Delivery,synthetic
+I don't know how to remove my premium account,Account,bitext
+Image API responds with 404 for files we uploaded an hour ago.,Backend,synthetic
+I hit a 504 every time I ask for more than one month of records.,Backend,synthetic
+Page shows 503 Service Temporarily Unavailable.,Backend,synthetic
+correct information on pro account,Account,bitext
+i want help resetting my account access key,Account,bitext
+I cancelled my subscription last month but got charged again!,Payment,synthetic
+Data fetch never completes on the attendance page.,Backend,synthetic
+I do not know how to enter the secondary shipping address,Delivery,bitext
+The menu is cut off at the bottom and I cannot reach the logout option.,UI,synthetic
+I do not know how I can create a account for my daughter,Account,bitext
+I want to see in which cases can I ask for my money back,Payment,bitext
+The profile banner colours look completely inverted today.,UI,synthetic
+where to notify of an issue with a sign-up,Account,bitext
+"Please increase contrast on the grey buttons, my elderly father could not see them.",UI,synthetic
+The status endpoint says everything is fine while all other calls return 500.,Backend,synthetic
+"I am really fed up, the book appointment button has been dead for three days and support keeps telling me to clear cache.",UI,synthetic
+Autocomplete suggestions come ten seconds after I stop typing.,Backend,synthetic
+Submitting the KYC form returns a gateway error every time.,Backend,synthetic
+Your company logo is invisible on the dark background.,UI,synthetic
+The webhook signature fails to verify after your update.,Backend,synthetic
+"Second charge for the same booking on my card, please reverse one.",Payment,synthetic
+"I will be out of town, can the drop be moved to my parents address?",Delivery,synthetic
+I want help checking what shipment options I can choose,Delivery,bitext
+can you help me update the details on my user profile?,Account,bitext
+Two step verification is asking for a code on a phone I sold.,Account,synthetic
+Placeholder text in the login fields is invisible in dark theme.,UI,synthetic
+The price alert job never triggers.,Backend,synthetic
+"cards are all different heights, looks messy",UI,synthetic
+update info on freemium account,Account,bitext
+My resume upload gets rejected by the server although it is a small docx.,Backend,synthetic
+The site says 503 service unavailable since morning.,Backend,synthetic
+My saved addresses come back as an empty array.,Backend,synthetic
+Once the sort list opens there is no way to close it except refreshing the page.,UI,synthetic
+My RuPay card is refused at checkout.,Payment,synthetic
+can you help me to change to the goddamn account?,Account,bitext
+i want help to get my invoice from,Payment,bitext
+I want help seeing how soon can I expect the purchase,Delivery,bitext
+"The GST number I entered was saved with a typo and printed on the bill, can it be corrected?",Payment,synthetic
+The date dropdown opens behind the popup so I cant pick anything.,UI,synthetic
+i do not know what i nded to do to edit my delivery address,Delivery,bitext
+"Somebody has changed my email and I can no longer get in, please help urgently.",Account,synthetic
+CSV upload processes for an hour and then reports zero rows added.,Backend,synthetic
+need to correct the damn data on my user how do i do it,Account,bitext
+The bill shows IGST but it should be CGST and SGST.,Payment,synthetic
+how do I get the bills from ?,Payment,bitext
+I do not know what to do to inform of an issue with a signup,Account,bitext
+"I need to see how soon can I expect my order, help me",Delivery,bitext
+i call to downbload my invoices from,Payment,bitext
+Image upload gives a generic faliure message.,Backend,synthetic
+i need assistance downloading my invoices from,Payment,bitext
+cancel standard acount,Account,bitext
+The authenticator says one thing and your site says it is wrong.,Account,synthetic
+can you help me seeing your refund policy?,Payment,bitext
+Progress bar color blends into the background so I cant tell how much is done.,UI,synthetic
+PhonePe took the money two times in one minute.,Payment,synthetic
+I want information about the shipping period,Delivery,bitext
+would ugive me information about editing my delivery address,Delivery,bitext
+show the available methods for shipment,Delivery,bitext
+assistance to ask for a reimbursement,Payment,bitext
+changing information on pro account,Account,bitext
+The referral code gave me nothing.,Payment,synthetic
+I can't change to the damn gold account,Account,bitext
+can you help me to see when my product is going to arrive?,Delivery,bitext
+want help to see when my parcel is gonna arrive,Delivery,bitext
+how can I check the ETA of the purchase ?,Delivery,bitext
+"Very poor speed, each click needs a long wait.",Backend,synthetic
+The buttons at the bottom of the form are squashed on top of each other.,UI,synthetic
+The inbox keeps loading older mails and never stops.,Backend,synthetic
+assistance to inform of problems with signup,Account,bitext
+I have a problem updating the delivery address,Delivery,bitext
+Footer is wider than the rest of the page.,UI,synthetic
+The name on the tax invoice is someone elses.,Payment,synthetic
+assistance with opening a standard account,Account,bitext
+help me to see what shipping options are available,Delivery,bitext
+help to see in which cases can i request my money back,Payment,bitext
+"Good morning, I am unable to access my profile after the recent update.",Account,synthetic
+I can't retrieve my account PIN,Account,bitext
+can you help me to check purchase status?,Delivery,bitext
+how cab i find information about my key recovery,Account,bitext
+Inline errors are being truncated with dots on tablet.,UI,synthetic
+checking status of rebate,Payment,bitext
+help to restore the PIN code of my profile,Account,bitext
+I cant log in even though my password is correct.,Account,synthetic
+I got someone elses parcel with their name on the label.,Delivery,synthetic
+check allowed payment methods,Payment,bitext
+need assistance to set a secondary shipping address up,Delivery,bitext
+I need help to obtain compensations of money,Payment,bitext
+"Festive code gives an error saying minimum order not met, my cart is well above it.",Payment,synthetic
+can ya help me notify of an issue with payment,Payment,bitext
+is it possible to check ur allowed payment modalities,Payment,bitext
+The sign out all devices request fails with a 502.,Backend,synthetic
+I cannot see order status,Delivery,bitext
+"Invoices page is too wide, amounts are hidden off to the right.",UI,synthetic
+Apply coupon button is greyed out even after entering a valid code.,UI,synthetic
+Nothing happens on clicking download.,UI,synthetic
+i have to see how long the delivery takesi need help,Delivery,bitext
+I received only the empty sleeve of the laptop bag set.,Delivery,synthetic
+Someone logged in from another city and it wasnt me.,Account,synthetic
+I need assistance using the profile,Account,bitext
+The analytics section never gets past the loading screen.,Backend,synthetic
+"Please help, I logged in to pay my fees and the fee dashboard shows a 500 error.",Backend,synthetic
+Checkboxes wont tick on the signup page.,UI,synthetic
+I want to know about a bloody shipping address modification,Delivery,bitext
+I have an issue submitting a different delivery address,Delivery,bitext

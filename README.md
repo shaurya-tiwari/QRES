@@ -10,7 +10,7 @@
 | :--- | :--- | :--- |
 | **Phase 0 ✅** | `venv`, `Docker + pgvector`, `.env` | Isolate packages, run Postgres + AI vectors cleanly, hide secrets |
 | **Phase 1 ✅** | `PostgreSQL RLS`, `passlib/bcrypt`, `PyJWT`, `APIRouter` | Multi-tenant org isolation, safe auth, role guards & onboarding |
-| **Phase 2** | `Stratified Split`, `TF-IDF + LogReg`, `Macro-F1` | Prevent test leakage, <10ms baseline NLP, fair 5-dept scoring |
+| **Phase 2 ✅** | `Stratified Split`, `TF-IDF + LogReg`, `Macro-F1` | Leak-free split, 0.21ms / 83 KB baseline NLP (0.8965 F1) |
 | **Phase 3** | `BeautifulSoup`, `Regex`, `pytest` | Strip noisy HTML, mask PII (`<EMAIL>`/`<PHONE>`), unit test |
 | **Phase 4** | `IMAP`, `Gmail App Passwords`, `APScheduler` | Poll unread inbox every 30s safely without crashing |
 | **Phase 5** | `Hybrid Rules + Defaults` | Guarantee P0 urgency for fraud/hacked keywords |
@@ -18,7 +18,7 @@
 | **Phase 7** | `Atomic DB Transactions` | Save all tables + mark SEEN together so no mail is lost |
 | **Phase 8** | `REST APIs`, `FastAPI Swagger (/docs)` | Clean role-protected endpoints for dashboards |
 | **Phase 9** | `React + Vite + Tailwind`, `5s Polling`, `Recharts` | Fast UI, live ops refresh, agent workload bar charts |
-| **Phase 10** | `Embeddings (all-MiniLM-L6-v2)`, `Cosine Similarity`, `pgvector` | Group mass outages (`cos > 0.80`, `>=10` in 10m) into 1 Incident |
+| **Phase 10** | `Embeddings (MiniLM ONNX INT8)`, `Cosine Similarity`, `pgvector` | Outage grouping (`cos > 0.80`, `>=10` in 10m) + zero-retrain custom depts (~23 MB, no PyTorch) |
 | **Phase 11** | `DistilBERT Fine-tuning`, `Accuracy vs. Latency` | Compare transformer F1 vs fast TF-IDF before prod choice |
 | **Phase 12** | `Human-in-the-Loop Feedback`, `Gated Retraining` | Swap `model.pkl` only if held-out `test.csv` F1 improves |
 | **Phase 13** | `Locust Load Test`, `Docker Compose`, `GitHub Actions CI` | Verify 100 tickets/min, 1-command startup, auto-tests on push |
@@ -291,63 +291,131 @@ flowchart TD
 
 ---
 
-### Phase 2: Data + Baseline Model (Days 4-6) `[MVP - Key]`
+### Phase 2: Data + Baseline Model (Days 4-6) `[MVP - COMPLETED ✅]`
 
-> **Learn First (Tech & Why):** `Stratified Split` (prevent test leakage), `TF-IDF + LogisticRegression` (fast <10ms NLP baseline), `Macro-F1 & Confusion Matrix` (measure accuracy fairly across all 5 departments).  
-> **Guide:** Auth & DB are ready! Now it's time to download the dataset, clean & balance it, lock our test set, and train our baseline classifier.  
-> **Where:** Collect data from **Kaggle / HuggingFace / CFPB**, train in **local Jupyter (`ml/notebooks/baseline.ipynb`)**, save outputs in **`ml/data/`** and **`ml/model.pkl`**.
+> **Learn First (Tech & Why):** `Stratified Split` (prevent test leakage), `TF-IDF + LogisticRegression` (fast 0.21ms NLP baseline), `Macro-F1 & Confusion Matrix` (fair scoring across all 5 departments), `SAFE_STOP_WORDS` (remove `"the/on/our"` bias while keeping `"not/no/never"`).  
+> **Guide:** Auth & DB are ready! Collect & audit data, clean & balance, lock test set, train & tune baseline classifier, verify on tricky emails, and ship `ml/predict.py`.  
+> **Where:** `ml/data/` (`raw.csv`, `synthetic.csv`, `clean.csv`, `train.csv`, `val.csv`, `test.csv`), `ml/prepare_data.py`, `ml/train.py`, `ml/artifacts/model.pkl`, `ml/reports/` (`metrics.json`, `confusion_matrix.png`), `ml/__init__.py`, `ml/predict.py`.
+
+#### Phase 2 System Design Flow (Connected to Phase 1 `orbitdesk.com`: `vikram@orbitdesk.com` + `meera@orbitdesk.com`)
+
+```mermaid
+flowchart TD
+    S1["1A. Bitext raw.csv (26,872 rows, .gitignore)"] --> P1["ml/prepare_data.py: Filter 18 clean intents (drop complaint/newsletter/contact_*)"]
+    S2["1B. AI synthetic.csv (1,200 rows: UI 450, Backend 450, Pay/Del/Acc 100 each)"] --> P2["Validate schema, blanks & exact dept names (0 dupes, 0 dept-word leaks)"]
+
+    P1 --> C1["clean_complaint_text(): Strip {{...}} & #12345 IDs (keep 500/502/503/504/2FA)"]
+    C1 --> RR["load_bitext_topup(): Round-robin 350 rows each for Payment, Delivery, Account"]
+    P2 --> MG["pd.concat() Merge -> 2,250 rows"]
+    RR --> MG
+
+    MG --> DD["remove_duplicates_and_conflicts(): normalize_key() drops dupes & cross-dept conflicts"]
+    DD --> CL[("ml/data/clean.csv (2,250 rows = exact 450/dept)")]
+    CL --> SP["split_and_verify(): Stratified 70/15/15 + assert isdisjoint() (0 leakage)"]
+
+    SP --> TR[("train.csv (1,575 rows)")]
+    SP --> VA[("val.csv (337 rows)")]
+    SP --> TE[("test.csv (338 rows - LOCKED)")]
+
+    TR --> TN["ml/train.py: SAFE_STOP_WORDS (drop the/on/our, keep not/no/never/still/after)"]
+    TN --> PL["Pipeline: TfidfVectorizer(sublinear_tf, min_df=2, max=10000) + LogReg(alpha=1/C, balanced)"]
+    PL --> GD["pick_best_config(): Grid ngram (1,1)/(1,2) x C (0.5..5.0) | Check train-val gap"]
+    VA --> GD
+
+    GD --> WN["Winner: ngram=(1,1), C=1.0 (alpha=1.00) | train=0.9765, val=0.8856, gap=+0.0909"]
+    WN --> INS["show_top_words() + inspect_validation() + pick_review_threshold() -> 0.40"]
+    INS --> ST["stress_test_samples(): 8 tricky mixed emails (7/8 AUTO + 1 REVIEW)"]
+
+    WN --> RF["Refit Winner on train+val (1,912 rows)"]
+    ST --> RF
+    RF --> EV["save_final_artifacts(): 1-Time Run on Locked test.csv (338 rows)"]
+    TE --> EV
+
+    EV --> M1[("ml/artifacts/model.pkl (83.1 KB, .gitignore)")]
+    EV --> M2[("ml/reports/metrics.json (Acc 0.8964 | Macro-F1 0.8965 | 0.21ms)")]
+    EV --> M3[("ml/reports/confusion_matrix.png (UI 0.88, BE 0.91, Pay 0.91, Del 0.87, Acc 0.91)")]
+
+    EM["Incoming Complaint Email to orbitdesk.com"] --> CLN["Phase 3 (Next): worker/cleaner.py (HTML/sig/PII)"]
+    CLN --> PR["ml/__init__.py + ml/predict.py: lru_cache(model.pkl) + threshold=0.40"]
+    M1 --> PR
+    M2 --> PR
+    ORG[("Postgres FORCE RLS: orbitdesk.com active departments (is_active=TRUE)")] --> PR
+
+    PR --> FL["Multi-Tenant Filter (allowed_departments) + Safety Guards"]
+    FL --> CHK{"conf < 0.40 OR known_tokens < 2 (.nnz) OR inactive top dept?"}
+    CHK -- "Yes" --> RV["needs_review=True -> Best active desk + Review Badge for vikram@orbitdesk.com"]
+    CHK -- "No" --> AR["needs_review=False -> Auto-Route (Phase 6/7) to meera@orbitdesk.com"]
+```
 
 ```text
 ┌────────────────────────────────────────────────────────┐
-│ First, collect the training dataset:                   │
-│  - Where from: Bitext (HuggingFace/Kaggle) OR          │
-│    CFPB Complaints (consumerfinance.gov / Kaggle)      │
-│  - Save raw CSV to: ml/data/raw.csv                    │
-│  - Open notebook at: ml/notebooks/baseline.ipynb       │
+│ First, setup env & folders (Python 3.15.2 arm64):      │
+│  - numpy 2.5.5, pandas 3.1.2, sklearn 1.10.0, joblib   │
+│  - ml/{artifacts,data,notebooks,reports} created       │
 └───────────────────────────┬────────────────────────────┘
                             v
 ┌────────────────────────────────────────────────────────┐
-│ Next, map raw categories to Qres's 5 departments:      │
-│  - Where: mapping dict inside ml/notebooks/baseline    │
-│  - Output: UI, Backend, Payment, Delivery, Account     │
+│ Next, collect & audit raw.csv + synthetic.csv:         │
+│  - Bitext raw.csv (26,872 rows) + AI 1,200 rows        │
+│  - Verified 0 nulls, 0 dupes, 0 dept-word leaks        │
 └───────────────────────────┬────────────────────────────┘
                             v
 ┌────────────────────────────────────────────────────────┐
-│ Now clean, balance & add synthetic emails:             │
-│  - Drop empty/dupes; keep ~500-1000 rows per dept      │
-│  - Add 50-100 AI synthetic mails/dept -> ml/data/      │
+│ Now run ml/prepare_data.py (clean + balance + split):  │
+│  - Strip {{...}} & #ID (keep 500/503/2FA), round-robin │
+│  - clean.csv (2,250), train (1,575), val (337), test   │
+│    (338 LOCKED), zero-leakage assert PASSED            │
 └───────────────────────────┬────────────────────────────┘
                             v
 ┌────────────────────────────────────────────────────────┐
-│ Next, split & lock the test set:                       │
-│  - Stratified 70% train / 15% val / 15% test           │
-│  - Save to ml/data/train.csv, val.csv, test.csv        │
-│  - DO NOT touch ml/data/test.csv during tuning!        │
+│ Next, run ml/train.py (SAFE_STOP_WORDS + alpha=1/C):   │
+│  - Tuned ngram=(1,1), C=1.0, zero FutureWarnings       │
+│  - Fixed the/on/our bias; kept not/no/never/still      │
+│  - Saved model.pkl (83.1 KB), metrics.json & PNG chart │
 └───────────────────────────┬────────────────────────────┘
                             v
 ┌────────────────────────────────────────────────────────┐
-│ Now start training! Run in Jupyter (ml/notebooks/):    │
-│  - Build scikit-learn Pipeline (TF-IDF + LogReg)       │
-│  - Fit on train.csv; check classification_report (val) │
-│  - Inspect errors & tune ngram_range and C             │
-└───────────────────────────┬────────────────────────────┘
-                            v
-┌────────────────────────────────────────────────────────┐
-│ Time for final eval: run ONCE on ml/data/test.csv      │
-│  - Save macro-F1 & confusion matrix to ml/reports/     │
-└───────────────────────────┬────────────────────────────┘
-                            v
-┌────────────────────────────────────────────────────────┐
-│ Finally, export model & inference helper:              │
-│  - joblib.dump -> ml/model.pkl                         │
-│  - Write predict(text) -> (dept,conf) in ml/predict.py │
+│ Finally, add ml/__init__.py + ml/predict.py:           │
+│  - lru_cache load, threshold=0.40, allowed_departments │
+│  - .nnz < 2 & inactive-dept safety guards verified     │
 └───────────────────────────┬────────────────────────────┘
                             v
 ╔════════════════════════════════════════════════════════╗
-║ DONE WHEN: predict("my order is not delivered") gives  ║
-║ ("Delivery", 0.9x) and macro-F1 is recorded.           ║
+║ DONE ✅ (COMPLETE): test Macro-F1 = 0.8965 (89.7%),    ║
+║ Acc = 0.8964, Avg Latency = 0.21 ms, Size = 83.1 KB,   ║
+║ Delivery/help/shop/hacked live tests all PASSED.       ║
 ╚════════════════════════════════════════════════════════╝
 ```
+
+#### Phase 2 Baseline Benchmark Results (`ml/reports/metrics.json`)
+
+> Future models (`DistilBERT` / `MiniLM` / retrained `model.pkl` in Phases 11–12) are only promoted if they beat this held-out `test.csv` score.
+
+| Metric | Value | Notes |
+| :--- | :--- | :--- |
+| **Model** | `TfidfVectorizer + LogisticRegression` | `ngram_range=(1, 1)`, `C=1.0` (`alpha=1.0`), `SAFE_STOP_WORDS` |
+| **Dataset Split** | `1,575` train / `337` val / `338` test | `2,250` clean rows (exact `450` per dept, `0` leakage) |
+| **Final Fit** | `train + val` (`1,912` rows) | Locked config evaluated **once** on `test.csv` |
+| **Val Macro-F1** | **`0.8856`** (`88.6%`) | `train=0.9765`, `gap=+0.0909` (no overfitting) |
+| **Test Accuracy** | **`0.8964`** (`89.6%`) | Unseen held-out `test.csv` (`338` emails) |
+| **Test Macro-F1** | **`0.8965`** (`89.7%`) | Primary benchmark (fair average across 5 depts) |
+| **Review Threshold** | **`0.40`** | `14.2%` flagged on val; `95.8%` accuracy on auto-routed mails |
+| **Avg Latency** | **`0.205 ms / email`** | CPU-only (`~4,800` emails/sec, 50× faster than `<10ms` target) |
+| **Model Size** | **`83.1 KB`** | `ml/artifacts/model.pkl` (Render Free `512 MB` friendly) |
+
+**Per-Department F1 Breakdown (`test.csv`):**
+
+| Department | F1 Score | Support (`test.csv`) |
+| :--- | :--- | :--- |
+| **`Backend`** | **`0.9143`** (`91.4%`) | `67` |
+| **`Payment`** | **`0.9091`** (`90.9%`) | `68` |
+| **`Account`** | **`0.9091`** (`90.9%`) | `68` |
+| **`UI`** | **`0.8759`** (`87.6%`) | `67` |
+| **`Delivery`** | **`0.8741`** (`87.4%`) | `68` |
+
+![Qres Baseline Confusion Matrix](ml/reports/confusion_matrix.png)
+
+*(Raw proof: [metrics.json](ml/reports/metrics.json) & [confusion_matrix.png](ml/reports/confusion_matrix.png))*
 
 ---
 
@@ -641,9 +709,18 @@ flowchart TD
 └───────────────────────────┬────────────────────────────┘
                             v
 ┌────────────────────────────────────────────────────────┐
-│ Next, generate ticket embeddings:                      │
-│  - Where: worker/outage.py (all-MiniLM-L6-v2)          │
-│  - Save vector in Postgres `tickets.embedding` column  │
+│ Next, generate ticket embeddings (NO PyTorch needed!): │
+│  - Where: worker/outage.py (MiniLM-L6-v2 ONNX INT8)    │
+│  - ~23 MB model (fits free 512 MB tier, ~10-30ms CPU)  │
+│  - Save 384-dim vector in `tickets.embedding` column   │
+└───────────────────────────┬────────────────────────────┘
+                            v
+┌────────────────────────────────────────────────────────┐
+│ Bonus: Zero-retrain dynamic custom company depts:      │
+│  - Add `description` + `embedding vector(384)` to      │
+│    `departments` table (per-org, RLS isolated)         │
+│  - Match email vector vs ONLY org's active depts       │
+│    (fallback for unseen depts like Tailoring/Legal)    │
 └───────────────────────────┬────────────────────────────┘
                             v
 ┌────────────────────────────────────────────────────────┐

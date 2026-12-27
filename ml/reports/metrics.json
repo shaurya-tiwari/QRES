@@ -1,0 +1,36 @@
+{
+  "model": "TfidfVectorizer + LogisticRegression",
+  "departments": [
+    "UI",
+    "Backend",
+    "Payment",
+    "Delivery",
+    "Account"
+  ],
+  "dataset_sizes": {
+    "train": 1575,
+    "val": 337,
+    "test": 338
+  },
+  "final_fit_on": "train+val",
+  "best_params": {
+    "ngram_range": [
+      1,
+      1
+    ],
+    "C": 1.0
+  },
+  "review_threshold": 0.4,
+  "val_macro_f1": 0.8856,
+  "test_accuracy": 0.8964,
+  "test_macro_f1": 0.8965,
+  "per_class_f1": {
+    "UI": 0.8759,
+    "Backend": 0.9143,
+    "Payment": 0.9091,
+    "Delivery": 0.8741,
+    "Account": 0.9091
+  },
+  "avg_latency_ms": 0.205,
+  "model_size_kb": 83.1
+}
