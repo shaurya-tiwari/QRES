@@ -246,7 +246,7 @@ flowchart TD
     Loop -- "No" --> RelOK["release_mailbox(p_ok=true, last_uid)"]
     RelOK --> Sleep
 
-    Loop -- "Yes" --> Clean["worker/cleaner.py: Strip HTML, replies, sigs; mask PII"]
+    Loop -- "Yes" --> Clean["worker/cleaner.py: Strip HTML, replies, sigs and mask PII"]
     Clean --> Predict["ml/predict.py: predict_with_review(clean, active_depts)"]
     Predict --> Embed["Phase 10: MiniLM ONNX INT8 -> vector(384)"]
     Embed --> BeginTx["Start DB Tx + SET LOCAL app.current_org_id (RLS)"]
@@ -399,12 +399,12 @@ flowchart TD
     Prep --> Dedupe["Drop blanks, dupes & cross-dept conflicts -> clean.csv (2,250)"]
     Dedupe --> Split["Stratified 70/15/15 split + assert isdisjoint() (0 leakage)"]
     Split --> Train["ml/train.py: SAFE_STOP_WORDS + TF-IDF + LogReg(alpha=1/C)"]
-    Train --> Grid["Grid search (ngram x C) on val.csv; inspect train-val gap"]
+    Train --> Grid["Grid search (ngram x C) on val.csv and inspect train-val gap"]
     Grid --> Check["Inspect top words, errors, val threshold (0.40) & tricky emails"]
     Check --> Refit["Refit winner (ngram=(1,1), C=1.0) on train+val (1,912 rows)"]
     Refit --> Test["Run ONCE on locked test.csv (338 rows) + 100-call latency check"]
     Test --> Gate{"New test Macro-F1 > Previous active model?"}
-    Gate -- "No (Phase 12)" --> Reject["Reject candidate; keep current model.pkl active"]
+    Gate -- "No (Phase 12)" --> Reject["Reject candidate and keep current model.pkl active"]
     Gate -- "Yes" --> Save["Save model.pkl (83.1 KB), metrics.json, confusion_matrix.png"]
     Save --> Reg["Phase 12: Insert model_versions row & flip is_active=TRUE"]
     Reg --> Done(["End: Live ml/predict.py serves updated artifact"])
@@ -534,7 +534,7 @@ sequenceDiagram
     UI->>API: POST /auth/change-password (Bearer JWT tv=1)
     API->>DB: Verify current pw, hash new pw, UPDATE token_version=tv+1, must_change_password=FALSE
     DB-->>API: new_tv=2
-    API-->>UI: 200 fresh access_token (tv=2; old tv=1 JWT now 401)
+    API-->>UI: 200 fresh access_token (tv=2, old tv=1 JWT now 401)
 ```
 
 #### 10C. Admin Adds Employee & Auto-Routes Waiting Tickets (`[Implemented]`)
@@ -636,7 +636,7 @@ sequenceDiagram
     API->>DB: SET LOCAL org_id + SELECT assign_ticket(101, meera, admin, 'manager_reassign', 2)
     alt Stale version (another manager updated first)
         DB-->>API: SQLSTATE TK001
-        API-->>UI: 409 Record modified by someone else; refresh
+        API-->>UI: 409 Record modified by someone else, please refresh
     else Reassigned
         DB-->>API: Ticket updated (version=3) + assignment + event logged
         API-->>UI: 200 OK
@@ -1053,7 +1053,7 @@ Captures the implemented Python runtime classes and modules (`_EmailLockCache`, 
 classDiagram
     class EmailLockCache {
         -int _max_entries
-        -OrderedDict~str,datetime~ _entries
+        -OrderedDict _entries
         -Lock _guard
         +get_active_lock(email_key) datetime
         +set(email_key, locked_until) void
@@ -1097,8 +1097,8 @@ classDiagram
         -_load_model() Pipeline
         -_load_default_threshold() float
         -_count_known_tokens(model, text) int
-        +predict(text) tuple~str,float~
-        +predict_with_review(text, threshold, allowed_depts) tuple~str,float,bool~
+        +predict(text) tuple
+        +predict_with_review(text, threshold, allowed_depts) tuple
     }
 
     class TextCleaner {
@@ -1452,7 +1452,7 @@ flowchart TD
     AppPkg --> DbPkg
     WorkerPkg --> MLPkg
     WorkerPkg --> AppPkg
-    FrontendPkg ..> AppPkg : REST API
+    FrontendPkg -. "REST API" .-> AppPkg
     TestsPkg --> WorkerPkg
     TestsPkg --> AppPkg
     TestsPkg --> MLPkg
@@ -1597,7 +1597,7 @@ flowchart LR
 
     subgraph Prep["2. Cleaning & Split (prepare_data.py)"]
         Map["18-intent filter -> 5 exact DB depts"]
-        Norm["Strip {{...}} & #ID; keep 500/503/2FA"]
+        Norm["Strip {{...}} & #ID, keep 500/503/2FA"]
         Bal["Round-robin 450/dept + drop dupes/conflicts"]
         Clean[("clean.csv (2,250)")]
         Split["Stratified 70/15/15 + assert isdisjoint()"]
